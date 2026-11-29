@@ -127,7 +127,7 @@ details{background:linear-gradient(var(--d1),var(--d2));box-shadow:0 3px 10px va
 .mcb h3{margin:0 0 .6rem;color:var(--gold)}.mcb p{margin:0 0 1.1rem;font-size:.92rem;line-height:1.5}
 .mcb .pri{background:linear-gradient(var(--go1),var(--go2));color:var(--gotx);border:0;font-weight:700}
 #valves.im button{pointer-events:none}
-#mode.im button[data-v=watch]{display:none}
+#vrow{display:flex;align-items:center;justify-content:space-between;gap:.8rem;margin:-.1rem 0 .4rem;font-size:.8rem;opacity:.85}#vrow input{flex:1;max-width:190px}
 #irow{align-items:center;justify-content:space-between}#irow>*{flex:none}
 #heard{font-weight:700;color:var(--gold);min-width:4rem;text-align:right}
 </style></head><body>
@@ -146,6 +146,7 @@ details{background:linear-gradient(var(--d1),var(--d2));box-shadow:0 3px 10px va
  <div id="score"><div id="osmdc"></div><div id="tabv"></div><div id="tcur"></div></div>
  <div class="row"><button id="go">▶</button><button id="stop">⏹</button><label class="sw" title="Rechtshänder / Linkshänder"><span>🫱<b class="t"> Rechts</b></span><input type="checkbox" id="hand"><span><b class="t">Links </b>🫲</span></label><div class="tp"><input id="tempo" type="range" min="25" max="150" value="100"><input id="tnum" type="number" min="25" max="150"><small>BPM</small></div></div>
  <div class="row" id="irow"><label class="sw"><input type="checkbox" id="inst"><span>🎤 Mit Instrument</span></label><span id="heard"></span></div>
+ <div id="vrow"><span id="ihint">Dein Instrument spielt mit</span><input type="range" id="vol" min="0" max="100" aria-label="Lautstärke dein Instrument" title="Lautstärke dein Instrument"></div>
  <div id="fwrap"><canvas id="fall"></canvas><div id="fb"><span id="tg"></span><b id="fr"></b></div></div>
  <div id="valves"><button data-v="3"><i class="sm"></i><i class="sd"></i><i class="vb"><b>3</b></i></button><button data-v="2"><i class="sm"></i><i class="sd"></i><i class="vb"><b>2</b></i></button><button data-v="1"><i class="sm"></i><i class="sd"></i><i class="vb"><b>1</b></i></button></div>
 </main>
@@ -226,7 +227,7 @@ function drum(k,at){const n=at||ctx.currentTime,V=.32;
 const note=(e,q,at)=>e.k?drum(e.k,at):(e.i?I.m:I.p).play(e.m,at||ctx.currentTime,{duration:Math.max(.25,e.d*q),gain:.7});
 const stopMel=w=>{S.node&&S.node.stop(w||ctx.currentTime+.04);S.node=null};
 function chordPlay(ms,at,g){const n=ms.map(m=>I.p.play(m,at,{sustain:1,gain:g||.5}));return{stop(x,k){n.forEach(a=>a.stop(x,k))}}}
-function mel0(x,at){stopMel(at);S.cm=x.m;S.cx=x;const t=at||ctx.currentTime;S.node=IM.on?null:x.ci!=null&&x.ci>=0?chordPlay(chV(x.ci),t):I.t.play(pm(x),t,{gain:1.4});S.melEnd=x.s+x.d}
+function mel0(x,at){stopMel(at);S.cm=x.m;S.cx=x;const t=at||ctx.currentTime;const vg=(P.vol==null?100:P.vol)/100;S.node=IM.on||vg<=0?null:x.ci!=null&&x.ci>=0?chordPlay(chV(x.ci),t,.5*vg):I.t.play(pm(x),t,{gain:1.4*vg});S.melEnd=x.s+x.d}
 
 // ---- MusicXML lesen
 function parse(x){const d=new DOMParser().parseFromString(x,'text/xml'),NS={};
@@ -434,8 +435,8 @@ const MT={inst:'Mölodie hört über dein Mikrofon, welchen Ton du spielst. Das 
  tuner:'Das Stimmgerät misst über dein Mikrofon die Tonhöhe. Das passiert nur live auf deinem Gerät, es wird nichts aufgenommen oder gespeichert. Gleich fragt dich dein Browser nach der Erlaubnis.'};
 function micAsk(k){return new Promise(r=>{$('#mct').textContent=MT[k];const d=$('#mc');d.style.display='flex';const done=v=>{d.style.display='none';r(v)};$('#mcy').onclick=()=>done(true);$('#mcn').onclick=()=>done(false)})}
 const imK=()=>P.ins=='sop'?'sop':'bar';
-function imUi(on){$('#valves').classList.toggle('im',!!on);$('#mode').classList.toggle('im',!!on);$('#inst').checked=!!on;if(!on)$('#heard').textContent='';
- if(on&&P.mode=='watch'){P.mode='play';save();$$('#mode button').forEach(b=>b.classList.toggle('a',b.dataset.v==P.mode))}
+function imUi(on){$('#valves').classList.toggle('im',!!on);$('#inst').checked=!!on;if(!on)$('#heard').textContent='';
+ $('#ihint').textContent=on?'Nur Begleitung':'Dein Instrument spielt mit';$('#vol').style.display=on?'none':'';
  if(S.parts.length)fillVoices()}
 function imSet(){pr.clear();const k=imK();if(IM.cur>=0)[...P.g[k][IM.cur]].forEach(v=>/[123]/.test(v)&&pr.add(v));IM.sil=IM.cur<0;$('#heard').textContent=IM.cur>=0?'♪ '+tn(k,IM.cur):'♪ –'}
 function imTick(){if(!IM.on)return;IM.a.getFloatTimeDomainData(IM.b);const f=pitch(IM.b,ctx.sampleRate),k=imK();let c=-1;
@@ -456,6 +457,7 @@ async function imStart(){if(IM.on||IM.busy)return IM.on;IM.busy=1;
 function imStop(){if(!IM.on)return;clearInterval(IM.id);IM.s&&IM.s.getTracks().forEach(t=>t.stop());IM.s=IM.a=null;IM.on=0;IM.sil=1;IM.cur=-1;pr.clear();imUi(0)}
 async function setInst(v){stopAll();if(v){if(await imStart())imUi(1);else{$('#inst').checked=false}}else{imStop();$('#inst').checked=false}}
 $('#inst').onchange=e=>setInst(e.target.checked);
+$('#vol').value=P.vol==null?100:P.vol;$('#vol').oninput=e=>{P.vol=+e.target.value};$('#vol').onchange=()=>save();
 $('#alat').value=P.alat;$('#alat').onchange=e=>{P.alat=Math.max(0,Math.min(600,+e.target.value||0));e.target.value=P.alat;save()};
 $('#lat').value=P.lat;$('#lat').onchange=e=>{P.lat=Math.max(0,Math.min(400,+e.target.value||0));e.target.value=P.lat;save()};
 

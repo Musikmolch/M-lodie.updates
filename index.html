@@ -141,6 +141,7 @@ details{background:linear-gradient(var(--d1),var(--d2));box-shadow:0 3px 10px va
   <label class="sw" style="margin:.2rem 0 .7rem"><input type="checkbox" id="notes"><span>Noten statt Zahlen</span></label>
   <label class="sw" style="margin:.2rem 0 .7rem"><input type="checkbox" id="stems"><span>Notenhälse in der Tabulatur</span></label>
   <label class="sl" style="margin:.2rem 0 .7rem">Latenz-Ausgleich für Mikrofon (ms) – wenn „Zu spät“ angezeigt wird, Wert erhöhen<input id="lat" type="number" min="0" max="400" step="10"></label>
+  <label class="sl" style="margin:.2rem 0 .7rem">Begleitung früher abspielen (ms) – wenn sie hinterherhinkt, Wert erhöhen<input id="alat" type="number" min="0" max="600" step="10"></label>
   <div id="parts"></div></div></details></div>
  <div id="score"><div id="osmdc"></div><div id="tabv"></div><div id="tcur"></div></div>
  <div class="row"><button id="go">▶</button><button id="stop">⏹</button><label class="sw" title="Rechtshänder / Linkshänder"><span>🫱<b class="t"> Rechts</b></span><input type="checkbox" id="hand"><span><b class="t">Links </b>🫲</span></label><div class="tp"><input id="tempo" type="range" min="25" max="150" value="100"><input id="tnum" type="number" min="25" max="150"><small>BPM</small></div></div>
@@ -177,7 +178,7 @@ const BASE=[55,57,59,60,62,64,65,67],DEF=['0','1','2','12','3','13','23','123'];
 const NN=['C','Cis','D','Dis','E','F','Fis','G','Gis','A','B','H'],nm=m=>NN[m%12]+(Math.floor(m/12)-1),frq=m=>(P.a4||432)*2**((m-69)/12);
 const norm=s=>[...new Set(s.replace(/[^123]/g,''))].sort().join('')||'0';
 let P={};try{P=JSON.parse(localStorage.getItem('sch')||'{}')}catch{}
-P.g=P.g||{bar:[...DEF],sop:[...DEF]};if(P.v!=2){P.tol=300;P.v=2}P.tol=P.tol||300;P.hold=P.hold||70;P.ins=P.ins||'bar';P.mode=P.mode||'watch';P.hand=P.hand||'r';P.stems=false;P.lat=P.lat==null?70:P.lat;P.fi=P.fi||'sop';P.nmo=P.nmo||{bar:Array(8).fill(''),sop:Array(8).fill('')};P.fo=P.fo||{bar:Array(8).fill(0),sop:Array(8).fill(0)};P.a4=P.a4||432;P.g.akk=P.g.akk||[...DEF];P.ak=P.ak||Array(8).fill(null).map(()=>({n:'',t:''}));
+P.g=P.g||{bar:[...DEF],sop:[...DEF]};if(P.v!=2){P.tol=300;P.v=2}P.tol=P.tol||300;P.hold=P.hold||70;P.ins=P.ins||'bar';P.mode=P.mode||'watch';P.hand=P.hand||'r';P.stems=false;P.lat=P.lat==null?70:P.lat;P.alat=P.alat||0;P.fi=P.fi||'sop';P.nmo=P.nmo||{bar:Array(8).fill(''),sop:Array(8).fill('')};P.fo=P.fo||{bar:Array(8).fill(0),sop:Array(8).fill(0)};P.a4=P.a4||432;P.g.akk=P.g.akk||[...DEF];P.ak=P.ak||Array(8).fill(null).map(()=>({n:'',t:''}));
 const save=()=>{try{localStorage.setItem('sch',JSON.stringify(P))}catch{}};
 const CH=[['C-Dur','g,c,e'],['G-Dur','g,h,d'],['F-Dur','a,c,f'],['D-Dur','fis,a,d'],['G-Dur mit Quart','g,c,d'],['E-Moll','g,h,e'],['D-Moll','a,d,f'],['A-Moll','a,c,e']];
 const PCN={c:0,cis:1,des:1,d:2,dis:3,es:3,e:4,f:5,fis:6,ges:6,g:7,gis:8,as:8,a:9,ais:10,b:10,h:11};
@@ -188,7 +189,7 @@ const chV=i=>{let l=-1;return chP(i).map((p,j)=>{let m=j?l+1:47;while(m%12!=p||m
 const chI=ms=>{const ps=new Set(ms.map(m=>((m%12)+12)%12));let b=-1,bs=0;for(let i=0;i<8;i++){const q=new Set(chP(i));let h=0;ps.forEach(p=>q.has(p)&&h++);const sc=h*10-(ps.size-h)*3-(q.size-h)*3;if(h>=2&&(b<0||sc>bs)){b=i;bs=sc}}return b};
 const off=()=>P.ins=='sop'?12:0,grip=m=>{const i=BASE.indexOf(m-off());return i<0?null:P.g[P.ins][i]};
 const gr=n=>n.g||grip(n.m);
-const IM={on:0,busy:0,s:null,a:null,b:null,id:0,sil:1,cur:-1,pc:-2,pn:0};
+const IM={seen:{},on:0,busy:0,s:null,a:null,b:null,id:0,sil:1,cur:-1,pc:-2,pn:0};
 const pr=new Set(),cb=()=>IM.on&&IM.sil?'-':[...pr].sort().join('')||'0';
 let ctx,I={},NB=null,SMP={},ts=[],ci=0,lt=performance.now(),AU=null,SL=[],pos=[],TV=0,tcSet=0;
 const S={parts:[],ms:[0],bq:1.5,mel:[],acc:[],vis:[],aud:[],t:-1,run:0,mi:0,ai:0,pts:0,cnt:0,node:null,melEnd:0,cm:0,fb:null,msg:'',end:0};
@@ -311,18 +312,27 @@ function fin(){S.run=0;stopMel();if(P.mode=='play'&&S.cnt)S.fb=['Ergebnis '+Math
 function fbk(o){const t=P.tol/1e3;S.fb=o===null?['Verpasst','bad']:o==='kurz'?['Zu kurz gehalten','warn']:Math.abs(o)<=Math.min(t/2,.15)?['Perfekt!','ok']:o<0?['Zu früh','warn']:['Zu spät','warn']}
 function playStep(nt,dq,tq,q){const x=S.mel[S.mi];if(!x)return;
  if(x.off==null&&nt>=x.s-tq){const f=!x.w;x.w=1;
-  if(gr(x)==cb()){x.off=f?0:(nt-x.s)*q-(IM.on?P.lat/1e3:0);x.held=0;fbk(x.off)}
+  if(gr(x)==cb()){x.off=f?0:(nt-x.s)*q;x.held=0;fbk(x.off)}
   else if(nt>x.s+tq){S.cnt++;S.mi++;fbk(null)}}
  if(x.off!=null){const ok=gr(x)==cb(),on=nt>=x.s;if(ok&&on){x.held+=dq;if(!x.sn){mel0(x);x.sn=1}}const full=x.full||x.held>=P.hold/100*Math.max(.05,x.d-Math.max(0,x.off)/q);if(full)x.full=1;
   if(full||(!ok&&on)||nt>=x.s+x.d){S.pts+=full?1:.5;S.cnt++;S.mi++;if(!full)fbk('kurz')}}}
-function step(dt){const q=60/(+$('#tempo').value*S.bq),m=P.mode,tq=P.tol/1e3/q,mel=S.mel;let nt=S.t+dt/q;
- if(m=='practise'){const x=mel[S.mi];if(x&&nt>=x.s){if(gr(x)==cb()){mel0(x);S.mi++}else nt=x.s}}
- else if(m=='watch'){while(mel[S.mi]&&mel[S.mi].s<=nt+.12/q){mel0(mel[S.mi],ctx.currentTime+Math.max(0,(mel[S.mi].s-nt)*q));S.mi++}}
- else playStep(nt,dt/q,tq,q);
+const heard=x=>{const g=gr(x);if(g==cb())return 1;if(!IM.on)return 0;const t=IM.seen[g]||0;return t>(S.lacc||0)&&performance.now()-t<300};
+const aLead=()=>((ctx&&ctx.outputLatency)||0)+(P.alat||0)/1e3;
+function step(dt){const q=60/(+$('#tempo').value*S.bq),m=P.mode,tq=P.tol/1e3/q,mel=S.mel,LA=aLead();let nt=S.t+dt/q;
+ if(m=='practise'){const x=mel[S.mi];if(x&&nt>=x.s){if(heard(x)){mel0(x);S.mi++;S.lacc=performance.now()-60}else nt=x.s}}
+ else if(m=='watch'){while(mel[S.mi]&&mel[S.mi].s<=nt+(.12+LA)/q){mel0(mel[S.mi],ctx.currentTime+Math.max(0,(mel[S.mi].s-nt)*q-LA));S.mi++}}
+ else playStep(IM.on?nt-P.lat/1e3/q:nt,dt/q,tq,q);
  if(S.node&&(nt>=S.melEnd||(m=='play'&&!S.cx.full&&gr(S.cx)!=cb())))stopMel();
- let lim=nt+.12/q;if(m=='practise'&&mel[S.mi])lim=Math.min(lim,mel[S.mi].s);if($('#lp').checked)lim=Math.min(lim,S.ms[Math.max(1,Math.min(+$('#lb').value,S.ms.length-1))]-1e-6);
- while(S.acc[S.ai]&&S.acc[S.ai].s<=lim){const e=S.acc[S.ai++];if(S.aud[e.p]&&!AU)note(e,q,ctx.currentTime+Math.max(0,(e.s-nt)*q))}
- if(AU){const p=S.ao+nt*60/(S.ab*S.bq);if(nt>S.t+1e-9&&p>=0){if(AU.paused||Math.abs(AU.currentTime-p)>.25)AU.currentTime=p;AU.playbackRate=+$('#tempo').value/S.ab;if(AU.paused)AU.play().catch(()=>{})}else AU.pause()}
+ let lim=nt+(.12+LA)/q;if(m=='practise'&&mel[S.mi])lim=Math.min(lim,mel[S.mi].s);if($('#lp').checked)lim=Math.min(lim,S.ms[Math.max(1,Math.min(+$('#lb').value,S.ms.length-1))]-1e-6);
+ while(S.acc[S.ai]&&S.acc[S.ai].s<=lim){const e=S.acc[S.ai++];if(S.aud[e.p]&&!AU)note(e,q,ctx.currentTime+Math.max(0,(e.s-nt)*q-LA))}
+ if(AU){const rt=+$('#tempo').value/S.ab,p=S.ao+nt*60/(S.ab*S.bq)+LA*rt;
+  if(nt>S.t+1e-9&&p>=0){const now=performance.now();
+   if(AU.paused){AU.currentTime=p;AU.playbackRate=rt;S.as=now;AU.play().catch(()=>{})}
+   else{const d=p-AU.currentTime;let r=rt;
+    if(Math.abs(d)>.15&&now-(S.as||0)>500){AU.currentTime=p+.03*rt;S.as=now}
+    else r=rt*(1+Math.max(-.06,Math.min(.06,d*.8)));
+    if(Math.abs(AU.playbackRate-r)>.002)AU.playbackRate=r}}
+  else AU.pause()}
  S.adv=nt>S.t+1e-9;S.tn=performance.now();S.t=nt;const lp=$('#lp').checked,A=S.ms[Math.max(0,Math.min(+$('#la').value,S.ms.length-1)-1)],B=S.ms[Math.max(1,Math.min(+$('#lb').value,S.ms.length-1))];
  if(lp&&B>A&&nt>=B)seek(A);else if(nt>S.end+.5)fin()}
 const DT=()=>S.run&&S.adv?S.t+Math.min(performance.now()-S.tn,30)/1000/(60/(+$('#tempo').value*S.bq)):S.t;
@@ -420,8 +430,8 @@ let osc;$('#refs').onclick=async e=>{const b=e.target.closest('button');if(!b)re
 
 
 // ---- Mikrofon: Einwilligung + Üben mit Instrument
-const MT={inst:'Für „Üben mit Instrument“ braucht Mölodie dein Mikrofon. Die App hört, welchen Ton du spielst, und vergleicht ihn mit dem Notenbild. Das passiert nur live auf deinem Gerät – es wird nichts aufgenommen, gespeichert oder verschickt. Gleich fragt dich dein Browser noch einmal um Erlaubnis. Tipp: Mit Kopfhörern klappt die Erkennung am besten, weil dann die Begleitung nicht ins Mikrofon gelangt.',
- tuner:'Für das Stimmgerät braucht Mölodie dein Mikrofon, um die Tonhöhe deines Instruments zu messen. Das passiert nur live auf deinem Gerät – es wird nichts aufgenommen, gespeichert oder verschickt. Gleich fragt dich dein Browser noch einmal um Erlaubnis.'};
+const MT={inst:'Mölodie hört über dein Mikrofon, welchen Ton du spielst. Das passiert nur live auf deinem Gerät, es wird nichts aufgenommen oder gespeichert. Gleich fragt dich dein Browser nach der Erlaubnis. Tipp: Mit Kopfhörern klappt es am besten.',
+ tuner:'Das Stimmgerät misst über dein Mikrofon die Tonhöhe. Das passiert nur live auf deinem Gerät, es wird nichts aufgenommen oder gespeichert. Gleich fragt dich dein Browser nach der Erlaubnis.'};
 function micAsk(k){return new Promise(r=>{$('#mct').textContent=MT[k];const d=$('#mc');d.style.display='flex';const done=v=>{d.style.display='none';r(v)};$('#mcy').onclick=()=>done(true);$('#mcn').onclick=()=>done(false)})}
 const imK=()=>P.ins=='sop'?'sop':'bar';
 function imUi(on){$('#valves').classList.toggle('im',!!on);$('#mode').classList.toggle('im',!!on);$('#inst').checked=!!on;if(!on)$('#heard').textContent='';
@@ -429,21 +439,24 @@ function imUi(on){$('#valves').classList.toggle('im',!!on);$('#mode').classList.
  if(S.parts.length)fillVoices()}
 function imSet(){pr.clear();const k=imK();if(IM.cur>=0)[...P.g[k][IM.cur]].forEach(v=>/[123]/.test(v)&&pr.add(v));IM.sil=IM.cur<0;$('#heard').textContent=IM.cur>=0?'♪ '+tn(k,IM.cur):'♪ –'}
 function imTick(){if(!IM.on)return;IM.a.getFloatTimeDomainData(IM.b);const f=pitch(IM.b,ctx.sampleRate),k=imK();let c=-1;
- if(f){let bd=1e9;for(let i=0;i<8;i++){const d=Math.abs(1200*Math.log2(f/tf(k,i)));if(d<bd){bd=d;c=i}}if(bd>70)c=-1}
+ if(f){let bd=1e9;for(let i=0;i<8;i++){const d=Math.abs(1200*Math.log2(f/tf(k,i)));if(d<bd){bd=d;c=i}}if(bd>90)c=-1;
+  if(IM.cur>=0&&Math.abs(1200*Math.log2(f/tf(k,IM.cur)))<110)c=IM.cur}
  if(c===IM.pc)IM.pn++;else{IM.pc=c;IM.pn=1}
  if(c>=0&&IM.pn>=2&&c!==IM.cur){IM.cur=c;imSet()}
- else if(c<0&&IM.pn>=(f?2:5)&&IM.cur!==-1){IM.cur=-1;imSet()}}
+ else if(c<0&&IM.pn>=(f?2:4)&&IM.cur!==-1){IM.cur=-1;imSet()}
+ if(IM.cur>=0)IM.seen[P.g[k][IM.cur]]=performance.now()}
 async function imStart(){if(IM.on||IM.busy)return IM.on;IM.busy=1;
  if(!await micAsk('inst')){IM.busy=0;return 0}
- let m;try{m=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:false,autoGainControl:false,channelCount:1}})}catch{IM.busy=0;S.msg='Kein Mikrofon-Zugriff – bitte in den Browser-Einstellungen erlauben';return 0}
+ let m;try{m=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:false,autoGainControl:false,channelCount:1,latency:0}})}catch{IM.busy=0;S.msg='Kein Mikrofon-Zugriff – bitte in den Browser-Einstellungen erlauben';return 0}
  if(!$('#play').classList.contains('on')){m.getTracks().forEach(t=>t.stop());IM.busy=0;return 0}
  ctx=ctx||new(window.AudioContext||webkitAudioContext)({latencyHint:'interactive'});await ctx.resume();
  const a=ctx.createAnalyser();a.fftSize=1024;a.smoothingTimeConstant=0;ctx.createMediaStreamSource(m).connect(a);
- IM.s=m;IM.a=a;IM.b=new Float32Array(a.fftSize);IM.sil=1;IM.cur=-1;IM.pc=-2;IM.pn=0;pr.clear();IM.on=1;IM.busy=0;S.msg='';
+ IM.s=m;IM.a=a;IM.b=new Float32Array(a.fftSize);IM.sil=1;IM.cur=-1;IM.pc=-2;IM.pn=0;IM.seen={};S.lacc=0;pr.clear();IM.on=1;IM.busy=0;S.msg='';
  IM.id=setInterval(imTick,10);return 1}
 function imStop(){if(!IM.on)return;clearInterval(IM.id);IM.s&&IM.s.getTracks().forEach(t=>t.stop());IM.s=IM.a=null;IM.on=0;IM.sil=1;IM.cur=-1;pr.clear();imUi(0)}
 async function setInst(v){stopAll();if(v){if(await imStart())imUi(1);else{$('#inst').checked=false}}else{imStop();$('#inst').checked=false}}
 $('#inst').onchange=e=>setInst(e.target.checked);
+$('#alat').value=P.alat;$('#alat').onchange=e=>{P.alat=Math.max(0,Math.min(600,+e.target.value||0));e.target.value=P.alat;save()};
 $('#lat').value=P.lat;$('#lat').onchange=e=>{P.lat=Math.max(0,Math.min(400,+e.target.value||0));e.target.value=P.lat;save()};
 
 // ---- Metronom

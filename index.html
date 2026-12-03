@@ -494,21 +494,32 @@ const TS=[
  {tab:'home',sel:'[data-go=pick]',txt:'Tippe hier, um zu üben.',on:'[data-go=pick]'},
  {tab:'pick',sel:'#pick .tiles',txt:'Wähle das Instrument, das du spielst.',on:'#pick [data-ins]'},
  {tab:'songs',sel:'#songs .hm',txt:'Jetzt der Titel: Tippe auf das Lied, das du üben möchtest.',on:'#slist button'},
- {tab:'play',sel:'#mode',txt:'<b>Hören</b>: das Lied spielt vor.<br><b>Üben</b>: das Lied wartet auf dich.<br><b>Mitspielen</b>: das Lied läuft im Takt.'},
- {tab:'play',sel:'.tp',txt:'Hier stellst du das Tempo ein. Zum Üben gerne erst mal langsamer.'},
+ {tab:'play',sel:'#mode [data-v=watch]',txt:'<b>Hören</b><br>Hier kannst du dir den Titel einfach mal anhören.<br><small style="opacity:.7">Tippe darauf, um weiterzumachen.</small>',on:'#mode [data-v=watch]',pre:()=>{TMODE=P.mode}},
+ {tab:'play',sel:'#mode [data-v=practise]',txt:'<b>Üben</b><br>Hier musst du selbst die Ventile drücken. Der Titel stoppt und wartet, bis du die richtigen Tasten gedrückt hast. Dann geht’s im Lied weiter.',on:'#mode [data-v=practise]'},
+ {tab:'play',sel:'#mode [data-v=play]',txt:'<b>Mitspielen</b><br>Jetzt stoppt das Lied nicht mehr, sondern läuft in der eingestellten Geschwindigkeit. Du musst die Tasten immer passend drücken – als würdest du live spielen.',on:'#mode [data-v=play]'},
+ {tab:'play',sel:'#score',txt:'Das ist die Notenzeile: Hier siehst du als Zahlen, welche Ventile du drücken musst.',pre:()=>tourMode(TMODE)},
+ {tab:'play',rect:()=>{if(!TG||!TG.mw)return null;const q=$('#score').getBoundingClientRect();return{l:q.left,t:q.top,r:q.left+Math.max(60,Math.min(q.width,TG.mw-TO)),b:q.bottom}},txt:'Um am Anfang des Liedes zu starten, tippe in den ersten Takt.',on:'#score'},
+ {tab:'play',els:()=>[document.querySelector('#tabv text[font-size="11"]')],pad:14,txt:'Über jedem Takt steht die Taktnummer. Du brauchst sie zum Beispiel für den Loop.'},
  {tab:'play',sel:'#go,#stop',txt:'▶ startet das Lied, ⏸ pausiert es. ⏹ stoppt und springt zurück an den Anfang.'},
- {tab:'play',sel:'#score',txt:'Startposition: Tippe in der Notenzeile auf die Stelle, ab der du üben möchtest.'},
- {tab:'play',sel:'#dt>summary',txt:'Tippe auf „Optionen“.',on:'#dt>summary',pre:()=>{$('#dt').open=false}},
- {tab:'play',sel:'.pnl',txt:'Hier findest du weitere Einstellungen: nur die Begleitung hören, die Lautstärke deines Instruments, einen Abschnitt wiederholen (Loop), die Notendarstellung und den Linkshänder-Modus. Unter „Instrumente hören / anzeigen“ schaltest du einzelne Stimmen ein oder aus.',nx:'Fertig'}
+ {tab:'play',sel:'.tp',txt:'Hier stellst du das Tempo ein. Zum Üben gerne erst mal langsamer.'},
+ {tab:'play',sel:'#dt>summary',txt:'<b>Fast geschafft!</b><br>Lass uns noch einstellen, ob du Rechts- oder Linkshänder bist. Tippe dafür auf „Optionen“.',on:'#dt>summary',pre:()=>{$('#dt').open=false}},
+ {tab:'play',els:()=>[$('#hand').closest('label')],scroll:1,txt:'Wähle hier deine Hand: Schalter links = Rechtshänder, Schalter rechts = Linkshänder.'},
+ {tab:'play',els:()=>[$('#lp').closest('.row')],scroll:1,txt:'<b>Loop</b><br>Hier wiederholst du einen Abschnitt immer wieder. Stelle ein, von welchem bis zu welchem Takt – ideal für schwierige Stellen.'},
+ {tab:'play',els:()=>[$('#irow'),$('#vwrap')],scroll:1,txt:'Hier schaltest du um: Ohne Haken hörst du dein Instrument und die Begleitung. Mit Haken hörst du nur die Begleitung und spielst mit Playback.'},
+ {tab:'play',sel:'#valves [data-v="3"]',txt:'Die Optionen sind erklärt – zurück auf der Übenseite.<br>Hier platzierst du deine Finger wie am Instrument. Auf die <b>3</b> kommt der <b>Zeigefinger</b>. Tippe sie an.',on:'#valves [data-v="3"]',ev:'pointerdown',pre:()=>{$('#dt').open=false}},
+ {tab:'play',sel:'#valves [data-v="2"]',txt:'Auf die <b>2</b> kommt der <b>Mittelfinger</b>. Tippe sie an.',on:'#valves [data-v="2"]',ev:'pointerdown'},
+ {tab:'play',sel:'#valves [data-v="1"]',txt:'Auf die <b>1</b> kommt der <b>Ringfinger</b>. Tippe sie an.',on:'#valves [data-v="1"]',ev:'pointerdown'},
+ {tab:'play',sel:'#valves',txt:'Tippe die Ventile an, wenn die Zahl oben in der Notenzeile steht oder der Balken im Notenband darüber herunterfließt.<br>Für die <b>0</b> lässt du – wie am echten Instrument – alle Tasten los. Wird derselbe Ton mehrfach hintereinander gespielt, halte die Tasten gedrückt.',nx:'Fertig'}
 ];
-let TI=-1,TT=0,TM=0,TQ=0;
-function tourRect(sel){const els=[...document.querySelectorAll(sel)].filter(e=>e.getClientRects().length);if(!els.length)return null;let l=1e9,t=1e9,r=-1e9,b=-1e9;
+let TI=-1,TT=0,TM=0,TQ=0,TMODE='practise';
+const tourMode=v=>{P.mode=v;save();$$('#mode button').forEach(b=>b.classList.toggle('a',b.dataset.v==v));stopAll()};
+function tourRect(src,pad=6){const els=(typeof src=='function'?src():[...document.querySelectorAll(src)]).filter(e=>e&&e.getClientRects().length);if(!els.length)return null;let l=1e9,t=1e9,r=-1e9,b=-1e9;
  els.forEach(e=>{const q=e.getBoundingClientRect();l=Math.min(l,q.left);t=Math.min(t,q.top);r=Math.max(r,q.right);b=Math.max(b,q.bottom)});
- return{l:Math.max(0,l-6),t:Math.max(0,t-6),r:Math.min(innerWidth,r+6),b:Math.min(innerHeight,b+6)}}
+ return{l:Math.max(0,l-pad),t:Math.max(0,t-pad),r:Math.min(innerWidth,r+pad),b:Math.min(innerHeight,b+pad)}}
 function tourPos(e,l,t,w,h){const q=e.style;q.left=l+'px';q.top=t+'px';q.width=Math.max(0,w)+'px';q.height=Math.max(0,h)+'px'}
 function tourRender(){const st=TS[TI];if(!st||TQ)return;const W=innerWidth,H=innerHeight,tb=$$('#tr .tb'),bub=$('#tbub');let R;
  if(st.modal)R={l:0,t:H/2,r:W,b:H/2};
- else{if(!$('#'+st.tab).classList.contains('on')){if(++TM>2)tourAsk();return}R=tourRect(st.sel);if(!R)return}
+ else{if(!$('#'+st.tab).classList.contains('on')){if(++TM>2)tourAsk();return}R=st.rect?st.rect():tourRect(st.els||st.sel,st.pad);if(!R){if(++TM>6)tourGo(TI+1);return}R={l:Math.max(0,R.l),t:Math.max(0,R.t),r:Math.min(W,R.r),b:Math.min(H,R.b)}}
  TM=0;
  tourPos(tb[0],0,0,W,R.t);tourPos(tb[1],0,R.b,W,H-R.b);tourPos(tb[2],0,R.t,R.l,R.b-R.t);tourPos(tb[3],R.r,R.t,W-R.r,R.b-R.t);
  const hl=$('#thl'),bk=$('#tblk');hl.style.display=st.modal?'none':'';tourPos(hl,R.l-3,R.t-3,R.r-R.l+6,R.b-R.t+6);
@@ -517,14 +528,14 @@ function tourRender(){const st=TS[TI];if(!st||TQ)return;const W=innerWidth,H=inn
  bub.style.top='0px';const bh=bub.offsetHeight;let y;
  if(st.modal)y=(H-bh)/2;else if(R.b+bh+16<=H)y=R.b+14;else if(R.t-bh-16>=0)y=R.t-bh-14;else y=H-bh-12;
  bub.style.top=Math.max(8,y)+'px'}
-function tourGo(i){if(i>=TS.length)return tourEnd(1);TI=i;TM=0;const st=TS[i];st.pre&&st.pre();$('#tr').hidden=false;if(!TT)TT=setInterval(tourRender,300);tourRender();setTimeout(tourRender,120)}
+function tourGo(i){if(i>=TS.length)return tourEnd(1);TI=i;TM=0;const st=TS[i];st.pre&&st.pre();$('#tr').hidden=false;if(!TT)TT=setInterval(tourRender,300);tourRender();setTimeout(tourRender,120);if(st.scroll)setTimeout(()=>{const e=(st.els?st.els():[document.querySelector(st.sel)])[0];e&&e.scrollIntoView({block:'nearest',inline:'nearest'});tourRender()},220)}
 function tourAsk(){TQ=1;$('#tq').style.display='flex'}
 $('#tqy').onclick=()=>{$('#tq').style.display='none';TQ=0;tourEnd(1)};
 $('#tqn').onclick=()=>{$('#tq').style.display='none';const st=TS[TI];TM=0;TQ=0;if(st&&st.tab)show(st.tab,1);setTimeout(tourRender,150)};
 function tourEnd(done){TI=-1;clearInterval(TT);TT=0;$('#tr').hidden=true;$('#dt').open=false;if(done){P.tour=1;save()}}
 function tourStart(){const t=document.querySelector('.tab.on').id,i=TS.findIndex(x=>x.tab==t);tourGo(i<0?1:i)}
 $('#tnx').onclick=()=>tourGo(TI+1);
-document.addEventListener('click',e=>{const st=TS[TI];if(st&&st.on&&e.target.closest(st.on))setTimeout(()=>tourGo(TI+1),60)},true);
+['click','pointerdown'].forEach(t=>document.addEventListener(t,e=>{const st=TS[TI];if(st&&st.on&&(st.ev||'click')==t&&e.target.closest(st.on))setTimeout(()=>tourGo(TI+1),60)},true));
 $$('.hq,#hh').forEach(b=>b.onclick=tourStart);
 if(!P.tour)tourGo(0);
 

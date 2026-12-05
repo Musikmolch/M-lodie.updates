@@ -521,7 +521,7 @@ function buildLive(){const sc=$('#lscore'),W0=sc.clientWidth,H0=sc.clientHeight,
 function ltx(t){const nM=LG.nM;let i=0;while(i<nM-1&&t>=S.ms[i+1]-1e-6)i++;
  const f=clmp((t-S.ms[i])/(S.ms[i+1]-S.ms[i]),0,1),c=i%LG.per,r=Math.floor(i/LG.per);
  return[c*LG.mw+LG.pad+f*(LG.mw-2*LG.pad),r,r+(c+f)/LG.per]}
-function lplace(){if(!LG||!LG.p)return;const p=LG.p;$('#lstrip').style.transform=`translate3d(${-LTO}px,${-LY}px,0)`}
+function lplace(){if(!LG||!LG.p)return;const tf=`translate3d(${-LTO}px,${-LY}px,0)`;if(LG.tf===tf)return;LG.tf=tf;const st=$('#lstrip');st.style.transition=LG.an?'transform .3s cubic-bezier(.25,.9,.3,1)':'none';LG.an=0;st.style.transform=tf}
 const lmaxY=()=>Math.max(0,LG.rows*LG.RH-LG.H0*.55),lmaxX=()=>(LG.pages-1)*LG.pw;
 function liveDraw(){const m=S.msg||(LNONE?'Für dieses Instrument gibt es in diesem Titel keine Stimme.':''),lm=$('#lmsg');
  if(LS.lm!==m){LS.lm=m;lm.textContent=m;lm.style.display=m?'flex':'none'}
@@ -529,7 +529,7 @@ function liveDraw(){const m=S.msg||(LNONE?'Für dieses Instrument gibt es in die
  const tp=+$('#tempo').value,o=S.obpm&&tp!=S.obpm?'↺ '+S.obpm:'';if(LS.lo!==o){LS.lo=o;const ob=$('#lorig');ob.textContent=o;ob.style.display=o?'':'none'}
  if(!LG)return;const T=DT();if(T===lastLT&&!LG.dirty)return;lastLT=T;LG.dirty=0;
  const p=ltx(T);LG.p=p;
- if(LG.land){const i=Math.min(LG.nM-1,Math.floor(p[0]/LG.mw));let pg=Math.floor(i/LG.K);if(T>=LG.trig[pg])pg=Math.min(pg+1,LG.pages-1);LG.pg=pg;LTO=pg*LG.pw;LY=0}
+ if(LG.land){const i=Math.min(LG.nM-1,Math.floor(p[0]/LG.mw));let pg=Math.floor(i/LG.K);if(T>=LG.trig[pg])pg=Math.min(pg+1,LG.pages-1);LG.an=S.run&&pg==LG.pg+1;LG.pg=pg;LTO=pg*LG.pw;LY=0}
  else{LTO=0;LY=LG.rows>1?clmp(p[2]*LG.RH-LG.H0*.3,0,lmaxY()):0}
  lhl(T);lplace()}
 function lset(i,m){const a=LG.rc[i];if(a)for(const e of a){if(m==2){e.setAttribute('fill','#f2b134');e.setAttribute('stroke','#b9790a');e.setAttribute('stroke-width','2')}else if(m==1){e.setAttribute('fill','#fbe6b8');e.removeAttribute('stroke')}else{e.setAttribute('fill','#f8f4ea');e.removeAttribute('stroke')}}}

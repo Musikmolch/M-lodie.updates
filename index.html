@@ -516,7 +516,7 @@ function buildLive(){const sc=$('#lscore'),W0=sc.clientWidth,H0=sc.clientHeight,
  $('#lcur').style.display='none';
  const pages=Math.ceil(nM/K),tc=[],tl=[],td=[],bq=S.bq||1;
  for(let p=0;p<pages;p++){const em=Math.min((p+1)*K,nM),a=S.ms[p*K],e=S.ms[em];let li=-1;for(let j=0;j<pos.length;j++){const s=pos[j][2];if(s>=a-1e-6&&s<e-1e-6)li=j}
-  const l=li>=0?pos[li][2]:e;tl.push(l);td.push(l+2*bq);tc.push(Math.max(a,Math.min(S.ms[em-1],l-2*bq)))}
+  const l=li>=0?pos[li][2]:e;tl.push(l);td.push(l+1.5*bq);tc.push(Math.max(a,Math.min(S.ms[em-1],l-2*bq)))}
  const rc=[];st.querySelectorAll('rect[data-n]').forEach(e=>{(rc[+e.dataset.n]||(rc[+e.dataset.n]=[])).push(e)});
  LG={W0,H0,land,per,mw,RH,rows,ty,sp,fz,pad,nM,W,pos,dirty:1,p:null,K,pw:K*mw,pages,tc,tl,td,cr:.1*K*mw,rc,hi:-1,hm:0};lastLT=null}
 function ltx(t){const nM=LG.nM;let i=0;while(i<nM-1&&t>=S.ms[i+1]-1e-6)i++;

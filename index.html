@@ -362,7 +362,7 @@ function unfold(x){const d=new DOMParser().parseFromString(x,'text/xml'),ps=[...
   M.forEach(m=>pt.removeChild(m));
   nw.forEach((m,q)=>{m.querySelectorAll('barline>repeat,barline>ending').forEach(e=>e.remove());m.querySelectorAll('sound').forEach(e=>['segno','coda','tocoda','fine','dacapo','dalsegno'].forEach(a=>e.removeAttribute(a)));m.setAttribute('number',q+1);pt.appendChild(m)})});
  const s=new XMLSerializer().serializeToString(d);return s.startsWith('<?xml')?s:'<?xml version="1.0" encoding="UTF-8"?>'+s}
-async function open(e0){const f=e0.file;S.obpm=+e0.bpm||0;if(e0.bpm){$('#tempo').value=e0.bpm;$('#tempo').oninput()}try{S.msg='Lade Song …';stopAll();AU=e0.audio?new Audio('songs/'+e0.audio):null;if(AU){AU.preservesPitch=true;S.ab=e0.audioBpm||100;S.ao=e0.audioOffset||0}const buf=await(await fetch('songs/'+f)).arrayBuffer();let x;
+async function open(e0){const f=e0.file;S.obpm=+e0.bpm||0;S.hint=Array.isArray(e0.hinweise)?e0.hinweise:[];if(e0.bpm){$('#tempo').value=e0.bpm;$('#tempo').oninput()}try{S.msg='Lade Song …';stopAll();AU=e0.audio?new Audio('songs/'+e0.audio):null;if(AU){AU.preservesPitch=true;S.ab=e0.audioBpm||100;S.ao=e0.audioOffset||0}const buf=await(await fetch('songs/'+f)).arrayBuffer();let x;
  if(/\.mxl$/i.test(f)){const z=await JSZip.loadAsync(buf),c=new DOMParser().parseFromString(await z.file('META-INF/container.xml').async('string'),'text/xml').querySelector('rootfile').getAttribute('full-path');x=await z.file(c).async('string')}else x=new TextDecoder().decode(buf);
  x=unfold(x);await osmd.load(stripBass(x));Object.assign(S,parse(x));if(!e0.bpm){const tm=/<sound[^>]*\btempo="([\d.]+)"/.exec(x);if(tm){S.obpm=Math.max(25,Math.min(150,Math.round(+tm[1]/(S.bq||1))));$('#tempo').value=S.obpm;$('#tempo').oninput()}}S.msg='';fillVoices()}catch(e){S.msg='Song konnte nicht geladen werden';console.error(e)}}
 function chordsOf(p){const m=new Map();p.ev.forEach(e=>{if(e.m==null)return;const k=Math.round(e.s*1000);(m.get(k)||m.set(k,{s:e.s,d:e.d,ch:[]}).get(k)).ch.push(e.m)});
@@ -508,15 +508,22 @@ function buildLive(){const sc=$('#lscore'),W0=sc.clientWidth,H0=sc.clientHeight,
   h+=`<line x1="${x}" x2="${x}" y1="${y0+ty}" y2="${y0+ty+2*sp}" stroke="#5c574a"/>`;
   if(c==per-1||last)h+=`<line x1="${x+mw}" x2="${x+mw}" y1="${y0+ty}" y2="${y0+ty+2*sp}" stroke="#5c574a" stroke-width="${last?3:1}"/>`;
   h+=`<text x="${x+4}" y="${y0+ty-fz*.45}" font-size="${Math.max(10,fz*.4)}" fill="#8b8573">${i+1}</text>`}
- let i=0;const bw=fz*1.1,bh=fz*1.2;
+ let i=0;const bw=fz*1.1,bh=fz*1.2,cnt=new Array(nM).fill(0);
  for(const n of N){while(i<nM-1&&n.s>=S.ms[i+1]-1e-6)i++;const r=Math.floor(i/per),x=(i%per)*mw+pad+(n.s-S.ms[i])/(S.ms[i+1]-S.ms[i])*(mw-2*pad);
   for(const[b,f]of n.f){const yy=r*RH+ty+(b-1)*sp;h+=`<rect data-n="${pos.length}" x="${x-bw/2}" y="${yy-bh/2}" width="${bw}" height="${bh}" fill="#f8f4ea"/><text x="${x}" y="${yy}" text-anchor="middle" dominant-baseline="central" font-size="${fz}" font-weight="700" fill="#1b1200">${f}</text>`}
-  pos.push([x,r,n.s])}
+  pos.push([x,r,n.s]);cnt[i]++}
+ const ins=P.ins=='akk'?'akkord':P.ins=='sop'?'sopran':'bariton',lab=new Array(nM).fill(null);
+ for(const hx of (S.hint||[])){const a=Math.max(1,Math.floor(+hx.von)||1),b=Math.min(nM,Math.floor(+hx.bis)||a);if(!hx.text||(hx.fuer&&String(hx.fuer).trim().toLowerCase()!=ins))continue;for(let k=a-1;k<b;k++)if(!cnt[k])lab[k]=String(hx.text)}
+ const U=land?K:per;
+ for(let k=0;k<nM;){if(lab[k]==null){k++;continue}let e=k+1;while(e<nM&&lab[e]===lab[k]&&Math.floor(e/U)==Math.floor(k/U))e++;
+  const tx=lab[k],wd=(e-k)*mw,x0=land?k*mw:(k%per)*mw,cy=Math.floor(k/per)*RH+ty+sp,fs=Math.max(11,Math.min(fz*.85,(wd-2*pad)/(tx.length*.62)));
+  const lw=tx.toLowerCase(),fi=[["bariton","#c62828"],["sopran","#1565c0"],["akkord","#2e7d32"]].map(([w,c])=>[lw.indexOf(w),c]).filter(a=>a[0]>=0).sort((a,b)=>a[0]-b[0])[0],col=fi?fi[1]:"#7a4e00";
+  h+=`<text x="${x0+wd/2}" y="${cy}" text-anchor="middle" dominant-baseline="central" font-size="${fs}" font-weight="700" fill="${col}" stroke="#f8f4ea" stroke-width="${fs*.45}" stroke-linejoin="round" paint-order="stroke">${tx.replace(/&/g,'&amp;').replace(/</g,'&lt;')}</text>`;k=e}
  st.innerHTML=`<svg width="${W}" height="${rows*RH}" style="display:block">${h}</svg>`;
  $('#lcur').style.display='none';
  const pages=Math.ceil(nM/K),tc=[],tl=[],td=[],bq=S.bq||1;
  for(let p=0;p<pages;p++){const em=Math.min((p+1)*K,nM),a=S.ms[p*K],e=S.ms[em];let li=-1;for(let j=0;j<pos.length;j++){const s=pos[j][2];if(s>=a-1e-6&&s<e-1e-6)li=j}
-  const l=li>=0?pos[li][2]:e;tl.push(l);td.push(l+1.5*bq);tc.push(Math.max(a,Math.min(S.ms[em-1],l-2*bq)))}
+  const l=li>=0?pos[li][2]:e;tl.push(l);td.push(l+.7*bq);tc.push(Math.max(a,l-len/2))}
  const rc=[];st.querySelectorAll('rect[data-n]').forEach(e=>{(rc[+e.dataset.n]||(rc[+e.dataset.n]=[])).push(e)});
  LG={W0,H0,land,per,mw,RH,rows,ty,sp,fz,pad,nM,W,pos,dirty:1,p:null,K,pw:K*mw,pages,tc,tl,td,cr:.1*K*mw,rc,hi:-1,hm:0};lastLT=null}
 function ltx(t){const nM=LG.nM;let i=0;while(i<nM-1&&t>=S.ms[i+1]-1e-6)i++;

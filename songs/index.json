@@ -3,8 +3,11 @@
   {"title": "Hallelujah - Official", "file": "Hallelujah-Official.mxl", "bpm": 60},
   {"title":"Auf Gute Freunde", "file":"auf gute freunde.mxl", "bpm":140},
   {"title":"Tage Wie Diese", "file":"tage wie diese.mxl", "bpm":120},
-  {"title":"Medley überarbeitet", "file":"Medley überarbeitet.mxl", "bpm":120, "hinweise":[
+  {"title":"51. David-Guetta Medley", "file":"Medley- Official.mxl", "bpm":120, "hinweise":[
     {"von":1, "bis":8, "text": "Bariton Intro"},
+    {"von":43, "bis":46, "text": "nur Bariton"},
+    {"von":114, "bis":120, "text":"nur Bariton"},
+    {"von":146, "bis":153, "text":"nur Bariton"},
     {"von":25, "bis":32, "text": "Bariton Solo"},
     {"von":41, "bis":42, "text": "nur Akkord"}
   ]}

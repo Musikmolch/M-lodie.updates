@@ -246,16 +246,18 @@ button,select{min-height:48px;font-size:1rem}
 #thd{grid-area:hd;display:flex;align-items:center;gap:.5rem;min-width:0}
 #ttt{flex:1;min-width:0}#ttt b,#ttt small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#ttt b{font-size:1.05rem}#ttt small{color:var(--mut);font-size:.85rem}
 #tbig{grid-area:num;display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:0;min-width:0}
-#tbpm{font-size:min(44vw,26vh);font-weight:800;line-height:1;color:var(--gold);font-variant-numeric:tabular-nums;text-shadow:0 2px 24px #e8a22c55}#tbpm.lost{opacity:.4}
+#tbpm{font-size:min(44vw,24vh);font-weight:800;line-height:1;color:var(--gold);font-variant-numeric:tabular-nums;text-shadow:0 2px 24px #e8a22c55;transition:color .25s,text-shadow .25s}#tbpm.lost{opacity:.4}
+#tbpm.ok{color:#35d07f;text-shadow:0 2px 28px #35d07f77}#tbpm.mid{color:#f2c230;text-shadow:0 2px 28px #f2c23077}#tbpm.bad{color:#ff5a4a;text-shadow:0 2px 28px #ff5a4a77}
+#tvor{display:none;margin-bottom:.5rem;padding:.3rem 1.1rem;border-radius:999px;background:linear-gradient(#f3b84a,#d58f1a);color:#1b1200;font-weight:800;font-size:clamp(1.25rem,5.2vw,2rem);letter-spacing:.02em}#tvor.on{display:block}
+#ttgt{margin-top:.35rem;font-size:clamp(1.2rem,4.6vw,1.9rem);font-weight:700;color:#cfe0f5}#ttgt:empty{display:none}
 #tunit{font-size:1.1rem;letter-spacing:.3em;color:var(--mut);margin-top:.2rem}
 #tside{grid-area:side;display:flex;flex-direction:column;gap:.5rem;justify-content:center;min-width:0}
-#tinfo{display:flex;flex-wrap:wrap;gap:.4rem .5rem;justify-content:center}
 .tmut{margin:0;text-align:center;color:var(--mut);font-size:.85rem;line-height:1.3}.tmut:empty{display:none}
 #tctl{display:flex;gap:.5rem;justify-content:center}#tctl button{min-height:50px;font-weight:700}#tgo{flex:1;max-width:320px;font-size:1.1rem;background:linear-gradient(var(--go1),var(--go2));color:var(--gotx);border:0}
 .trow{display:flex;align-items:center;gap:.7rem}#tmeter{position:relative;flex:1;height:12px;border-radius:6px;background:#0a1626;overflow:hidden}#tlev{position:absolute;left:0;top:0;bottom:0;width:0;background:linear-gradient(90deg,#2fbf8a,#e8a22c 75%,#e5533d)}
 #tdot{flex:none;width:16px;height:16px;border-radius:50%;background:#35506f}#tdot.on{background:#e8a22c;box-shadow:0 0 12px #e8a22c}
 .tsl{display:block;font-size:.85rem;color:var(--mut)}
-@media (orientation:landscape){#track.on{grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);grid-template-areas:"hd hd" "num side"}#tbpm{font-size:min(25vw,58vh)}#tside{justify-content:center}}
+@media (orientation:landscape){#track.on{grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);grid-template-areas:"hd hd" "num side"}#tbpm{font-size:min(23vw,46vh)}#tside{justify-content:center}}
 </style></head><body>
 <div id="tr" hidden><div class="tb"></div><div class="tb"></div><div class="tb"></div><div class="tb"></div><div id="tblk"></div><div id="thl"></div><div id="tbub"><p id="ttx"></p><div id="tbt"><button id="tnx" class="pri">Weiter</button></div></div></div>
 <div id="tq"><div class="mcb"><h3>Einführung abbrechen?</h3><p>Willst du die kurze Einführung wirklich abbrechen?</p><div class="row"><button id="tqn">Nein</button><button id="tqy" class="pri">Ja</button></div></div></div>
@@ -299,14 +301,13 @@ button,select{min-height:48px;font-size:1rem}
 <main id="tmode" class="tab"><div class="hd"><button class="bk" data-to="home" aria-label="Zurück"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button><b>BPM Tracker</b></div>
  <div class="hm" style="margin:1.5rem auto 0"><h3 class="q">Wie möchtest du starten?</h3>
  <div class="tiles"><button data-tmode="title">Mit Titelauswahl</button><button data-tmode="free">Ohne Titelauswahl</button></div>
- <p class="mut" style="margin-top:1.2rem;font-size:.9rem">Mit Titel siehst du zusätzlich das Ziel-Tempo und ob es ein Vorspiel gibt.</p></div></main>
+ <p class="mut" style="margin-top:1.2rem;font-size:.9rem">Mit Titel siehst du das Ziel-Tempo, die Abweichung als Farbe der Zahl und ob es ein Vorspiel gibt. Die Titel stehen in <b>songs/drums.json</b>.</p></div></main>
 <main id="tsongs" class="tab"><div class="hd"><button class="bk" data-to="tmode" aria-label="Zurück"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button><b>BPM Tracker</b></div>
  <div class="hm" style="margin:1.2rem auto 0"><h3 class="q">Welchen Titel spielt ihr?</h3><div id="tlist"><p class="mut">Lade Titel …</p></div></div></main>
 <main id="track" class="tab">
  <div id="thd"><button class="bk" data-to="tmode" aria-label="Zurück"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button><button class="bk" data-act="home" aria-label="Startseite"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h5v-6h4v6h5V10"/></svg></button><div id="ttt"><b id="ttn">BPM Tracker</b><small id="ttv"></small></div></div>
- <div id="tbig"><div id="tbpm" class="lost">—</div><div id="tunit">BPM</div></div>
+ <div id="tbig"><div id="tvor"></div><div id="tbpm" class="lost">—</div><div id="tunit">BPM</div><div id="ttgt"></div></div>
  <div id="tside">
-  <div id="tinfo"><span id="ttgt" class="chip"></span><span id="tdelta" class="chip"></span><span id="tvor" class="chip"></span></div>
   <p id="ttext" class="tmut"></p><p id="trange" class="tmut"></p>
   <div id="tctl"><button id="tgo">● Mikrofon starten</button><button id="thalf" aria-label="Halbes Tempo">½</button><button id="tdbl" aria-label="Doppeltes Tempo">×2</button></div>
   <div class="trow"><div id="tmeter"><i id="tlev"></i></div><span id="tdot"></span></div>
@@ -813,30 +814,32 @@ $('#msens').value=P.msens||6;$('#msens').oninput=e=>{P.msens=+e.target.value};$(
 setInterval(micDraw,90);
 
 // ---- BPM Tracker (Schlagzeug): erkanntes Tempo groß; mit Titel zusätzlich Ziel-BPM und Vorspiel
-const TR={on:0,busy:0,ctx:null,stream:null,node:null,mode:'free',song:null,oct:0,ons:[],bf:0,Lh:[],pk:0,ev:null,last:-9,arm:1,lvl:-90,est:0,disp:0,lastOn:0,beatAt:0};
+const TR={on:0,busy:0,ctx:null,stream:null,node:null,mode:'free',song:null,oct:0,ons:[],bf:0,Lh:[],pk:0,ev:null,last:-9,arm:1,lvl:-90,est:0,disp:0,lastOn:0,beatAt:0,hits:0};
 let DL=[];
 const trNorm=t=>String(t||'').trim().toLowerCase();
 function trVor(v){return(v===true||(typeof v==='number'&&v>0)||(typeof v==='string'&&v.trim()&&!/^(nein|false|0)$/i.test(v.trim())))?'mit Vorspiel':''}
 async function trList(){const L=document.getElementById('tlist');L.innerHTML='<p class="mut">Lade Titel …</p>';
- try{const r=await fetch('songs/drums.json',{cache:'no-cache'});DL=r.ok?await r.json():[]}catch{DL=[]}if(!Array.isArray(DL))DL=[];
- const m=new Map();for(const x of SL||[]){if(x&&x.title)m.set(trNorm(x.title),{title:x.title,bpm:+x.bpm||0,vorspiel:x.vorspiel,info:x.info,noten:1})}
- for(const d of DL){if(!d||!d.title)continue;const k=trNorm(d.title),e=m.get(k)||{title:d.title,noten:0};if(d.bpm!=null)e.bpm=+d.bpm||0;if(d.vorspiel!==undefined)e.vorspiel=d.vorspiel;if(d.info!=null)e.info=d.info;m.set(k,e)}
- const arr=[...m.values()].sort((a,b)=>a.title.localeCompare(b.title,'de'));L.textContent='';
- if(!arr.length){L.innerHTML='<p class="mut">Keine Titel gefunden.</p>';return}
+ try{const r=await fetch('songs/drums.json',{cache:'no-cache'});DL=r.ok?await r.json():null}catch{DL=null}
+ L.textContent='';
+ if(!Array.isArray(DL)||!DL.length){L.innerHTML='<p class="mut">Keine Titel gefunden. Lege die Datei <b>songs/drums.json</b> an.</p>';return}
+ const arr=DL.filter(d=>d&&d.title).map(d=>({title:String(d.title),bpm:+d.bpm||0,vorspiel:d.vorspiel,info:d.info})).sort((a,b)=>a.title.localeCompare(b.title,'de'));
  for(const e of arr){const b=document.createElement('button'),w=document.createElement('div'),t=document.createElement('span'),sm=document.createElement('small');b.className='th';t.textContent=e.title;
   sm.textContent=[e.bpm?Math.round(e.bpm)+' BPM':'',trVor(e.vorspiel)].filter(Boolean).join(' · ');w.appendChild(t);if(sm.textContent)w.appendChild(sm);b.appendChild(w);
   b.onclick=()=>{TR.song=e;TR.mode='title';trSetup();show('track',1)};L.appendChild(b)}}
 function trRange(){const g=TR.mode=='title'&&TR.song&&TR.song.bpm>0?+TR.song.bpm:0;return g?[Math.max(30,g*.7),g*1.3]:[70*Math.pow(2,TR.oct),150*Math.pow(2,TR.oct)]}
 function trSetup(){const s=TR.mode=='title'?TR.song:null,tg=s&&s.bpm>0;document.querySelector('#track .bk[data-to]').dataset.to=TR.mode=='title'?'tsongs':'tmode';
  $('#ttn').textContent=s?s.title:'Ohne Titel';$('#ttv').textContent=s?'':'freie Messung';
- $('#ttgt').textContent=tg?'Ziel: '+Math.round(s.bpm)+' BPM':'';$('#tvor').textContent=s?trVor(s.vorspiel):'';
+ $('#ttgt').textContent=tg?'Ziel: '+Math.round(s.bpm)+' BPM':'';
  $('#ttext').textContent=s?(s.info||(tg?'':'Kein Ziel-BPM hinterlegt: freie Messung')):'';
  $('#thalf').style.display=$('#tdbl').style.display=tg?'none':'';
- TR.ons=[];TR.est=0;TR.disp=0;TR.oct=0;trDraw()}
+ TR.ons=[];TR.est=0;TR.disp=0;TR.oct=0;TR.hits=0;trDraw()}
 function trDraw(){const tk=document.getElementById('track');if(!tk||!tk.classList.contains('on'))return;const now=performance.now();
  const s=TR.mode=='title'?TR.song:null,tg=s&&s.bpm>0?Math.round(+s.bpm):0,v=TR.disp?Math.round(TR.disp):0,lost=!TR.on||!v||now-TR.lastOn>3000;
- $('#tbpm').textContent=v||'—';$('#tbpm').classList.toggle('lost',lost);
- const dl=$('#tdelta');if(tg&&v){const d=v-tg;dl.textContent=(d>0?'+':d<0?'−':'±')+Math.abs(d);dl.className='chip '+(Math.abs(d)<=2?'ok':Math.abs(d)<=5?'mid':'bad')}else{dl.textContent='';dl.className='chip'}
+ const big=$('#tbpm');big.textContent=v||'—';big.classList.toggle('lost',lost);
+ // Farbe direkt an der Zahl: grün bis ±3, gelb bis ±5, rot ab ±6
+ const d=tg&&v?Math.abs(v-tg):-1;big.classList.toggle('ok',d>=0&&d<=3);big.classList.toggle('mid',d>3&&d<=5);big.classList.toggle('bad',d>5);
+ // Vorspiel-Hinweis: groß über der Zahl, weg nach den ersten 10 Schlägen
+ const vt=s?trVor(s.vorspiel):'';$('#tvor').textContent=vt;$('#tvor').classList.toggle('on',!!vt&&(TR.hits||0)<10);
  const r=trRange();$('#trange').textContent=tg?'':'Bereich '+Math.round(r[0])+' bis '+Math.round(r[1])+' BPM';
  $('#tgo').textContent=TR.on?'■ Stopp':'● Mikrofon starten';
  $('#tdot').classList.toggle('on',TR.on&&now-TR.beatAt<120);$('#tlev').style.width=(TR.on?clmp((TR.lvl+70)/70,0,1)*100:0)+'%'}
@@ -847,7 +850,7 @@ function trBlock(t,dt,r){TR.bf+=(r*r-TR.bf)*(1-Math.exp(-dt/.006));const L=10*Ma
  if(TR.ev){if(o>TR.ev.s)TR.ev.s=o;if(t-TR.ev.t>=.025){const e=TR.ev;TR.ev=null;TR.pk=Math.max(TR.pk,e.s);trOnset(e.t,e.s)}}
  else if(TR.arm&&o>=thr&&t-TR.last>.1&&L>-60){TR.ev={t,s:o};TR.last=t;TR.arm=0}
  if(!TR.arm&&o<thr*.5)TR.arm=1}
-function trOnset(t,s){const o=TR.ons;o.push({t,s});while(o.length&&t-o[0].t>6)o.shift();TR.lastOn=performance.now();TR.beatAt=TR.lastOn;trEstimate()}
+function trOnset(t,s){TR.hits++;const o=TR.ons;o.push({t,s});while(o.length&&t-o[0].t>6)o.shift();TR.lastOn=performance.now();TR.beatAt=TR.lastOn;trEstimate()}
 // Schlagabstände -> Tempo: Raster aus ganzen (Gewicht 1) oder halben (Gewicht ½) Schlägen, nur innerhalb des erlaubten Bereichs (kein halbes/doppeltes Tempo)
 function trEstimate(){const o=TR.ons;if(o.length<4)return;const [lo,hi]=trRange();let ps=0;for(const e of o)if(e.s>ps)ps=e.s;ps=ps||1;
  const sc=[];let best=0,bt=0;

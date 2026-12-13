@@ -1,0 +1,5 @@
+[
+  { "title": "Mein Schlagzeug-Titel", "bpm": 120, "vorspiel": true, "info": "Marsch, 2/4" },
+  { "title": "Zweiter Titel", "bpm": 108, "vorspiel": 4 },
+  { "title": "Dritter Titel", "bpm": 100, "vorspiel": false }
+]

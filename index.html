@@ -335,6 +335,8 @@ button,select{min-height:48px;font-size:1rem}
 <div id="ltoast"></div>
 <script src="lib/jszip.min.js"></script>
 <script src="lib/opensheetmusicdisplay.min.js"></script>
+<script>window.JSZip||document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"><\/script>');window.opensheetmusicdisplay||document.write('<script src="https://cdn.jsdelivr.net/npm/opensheetmusicdisplay@1.8.9/build/opensheetmusicdisplay.min.js"><\/script>');</script>
+<script>addEventListener('error',function(e){if(!e.message||/ResizeObserver/.test(e.message))return;var d=document.getElementById('errbar');if(!d){d=document.createElement('div');d.id='errbar';d.style.cssText='position:fixed;left:6px;right:6px;bottom:6px;z-index:9999;padding:8px 10px;border-radius:10px;background:#7a1f18;color:#fff;font:12px/1.3 system-ui,sans-serif;opacity:.96';d.onclick=function(){d.remove()};document.body.appendChild(d)}d.textContent='Fehler: '+e.message+' ('+String(e.filename||'').split('/').pop()+':'+e.lineno+'). Zum Schließen tippen.'});</script>
 <script>
 const Soundfont={instrument:async(c,n)=>({play(m,w,o={}){const t=w||c.currentTime,f=(P.a4||432)*2**((m-69)/12),s=c.createOscillator(),g=c.createGain(),l=c.createBiquadFilter(),tr=n=='trumpet',mb=n=='marimba',v=(o.gain||1)*.16;
 s.type=tr?'sawtooth':mb?'sine':'triangle';s.frequency.value=f;l.type='lowpass';l.frequency.value=tr?f*4:f*6;
@@ -362,8 +364,8 @@ const pr=new Set(),cb=()=>[...pr].sort().join('')||'0';
 let LIVE=0,LREADY=0,LNONE=0,LTAP=0,LG=null;
 let ctx,I={},NB=null,SMP={},ts=[],ci=0,lt=performance.now(),AU=null,SL=[],pos=[],TV=0,tcSet=0;
 const S={parts:[],ms:[0],bq:1.5,mel:[],acc:[],vis:[],aud:[],t:-1,run:0,mi:0,ai:0,pts:0,cnt:0,node:null,melEnd:0,cm:0,fb:null,msg:'',end:0};
-const osmd=new opensheetmusicdisplay.OpenSheetMusicDisplay('osmdc',{autoResize:false,drawTitle:false,drawPartNames:false,followCursor:false});
-osmd.zoom=innerWidth<600?.6:.8;
+const osmd=window.opensheetmusicdisplay?new opensheetmusicdisplay.OpenSheetMusicDisplay('osmdc',{autoResize:false,drawTitle:false,drawPartNames:false,followCursor:false}):null;
+if(osmd)osmd.zoom=innerWidth<600?.6:.8;
 
 // ---- Ventile
 $$('#valves button').forEach(b=>{const v=b.dataset.v;b.onpointerdown=e=>{e.preventDefault();pr.add(v);b.setPointerCapture(e.pointerId)};b.onpointerup=b.onpointercancel=()=>pr.delete(v);b.oncontextmenu=e=>e.preventDefault()});
@@ -454,9 +456,9 @@ function unfold(x){const d=new DOMParser().parseFromString(x,'text/xml'),ps=[...
  const s=new XMLSerializer().serializeToString(d);return s.startsWith('<?xml')?s:'<?xml version="1.0" encoding="UTF-8"?>'+s}
 async function open(e0){const f=e0.file;S.obpm=+e0.bpm||0;S.hint=Array.isArray(e0.hinweise)?e0.hinweise:[];S.cfile=e0.file;
  {const jv=e0.einzaehler!=null&&+e0.einzaehler>=0&&+e0.einzaehler<=8?+e0.einzaehler:4;let st=null;try{st=JSON.parse(localStorage.getItem('cin:'+e0.file)||'null')}catch{}
-  S.cin=st&&st.j===jv&&st.v>=0&&st.v<=8?st.v:jv;S.cjv=jv}if(e0.bpm){$('#tempo').value=e0.bpm;$('#tempo').oninput()}try{S.msg='Lade Song …';stopAll();AU=e0.audio?new Audio('songs/'+e0.audio):null;if(AU){AU.preservesPitch=true;S.ab=e0.audioBpm||100;S.ao=e0.audioOffset||0}const buf=await(await fetch('songs/'+f,{cache:'no-cache'})).arrayBuffer();let x;
+  S.cin=st&&st.j===jv&&st.v>=0&&st.v<=8?st.v:jv;S.cjv=jv}if(e0.bpm){$('#tempo').value=e0.bpm;$('#tempo').oninput()}try{if(!osmd)throw new Error('OSMD fehlt');S.msg='Lade Song …';stopAll();AU=e0.audio?new Audio('songs/'+e0.audio):null;if(AU){AU.preservesPitch=true;S.ab=e0.audioBpm||100;S.ao=e0.audioOffset||0}const buf=await(await fetch('songs/'+f,{cache:'no-cache'})).arrayBuffer();let x;
  if(/\.mxl$/i.test(f)){const z=await JSZip.loadAsync(buf),c=new DOMParser().parseFromString(await z.file('META-INF/container.xml').async('string'),'text/xml').querySelector('rootfile').getAttribute('full-path');x=await z.file(c).async('string')}else x=new TextDecoder().decode(buf);
- x=unfold(x);await osmd.load(stripBass(x));Object.assign(S,parse(x));if(!e0.bpm){const tm=/<sound[^>]*\btempo="([\d.]+)"/.exec(x);if(tm){S.obpm=Math.max(25,Math.min(150,Math.round(+tm[1]/(S.bq||1))));$('#tempo').value=S.obpm;$('#tempo').oninput()}}S.msg='';fillVoices()}catch(e){S.msg='Song konnte nicht geladen werden';console.error(e)}}
+ x=unfold(x);await osmd.load(stripBass(x));Object.assign(S,parse(x));if(!e0.bpm){const tm=/<sound[^>]*\btempo="([\d.]+)"/.exec(x);if(tm){S.obpm=Math.max(25,Math.min(150,Math.round(+tm[1]/(S.bq||1))));$('#tempo').value=S.obpm;$('#tempo').oninput()}}S.msg='';fillVoices()}catch(e){S.msg=(!osmd||(typeof JSZip==='undefined'&&/\.mxl$/i.test(f)))?'Notenprogramm nicht geladen. Ordner lib/ auf dem Server prüfen oder mit Internet öffnen.':'Song konnte nicht geladen werden';console.error(e)}}
 function chordsOf(p){const m=new Map();p.ev.forEach(e=>{if(e.m==null)return;const k=Math.round(e.s*1000);(m.get(k)||m.set(k,{s:e.s,d:e.d,ch:[]}).get(k)).ch.push(e.m)});
  return[...m.values()].map(c=>{c.ch.sort((a,b)=>a-b);c.d=Math.max(c.d,.05);const i=chI(c.ch);return{...c,ci:i,m:null,g:i<0?null:P.g.akk[i]}}).sort((a,b)=>a.s-b.s)}
 const vn=t=>String(t).replace(/ \(\d+\)$/,'').trim().toLowerCase();

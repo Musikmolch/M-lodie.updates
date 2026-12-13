@@ -1,6 +1,19 @@
 [
   { "title": "58. Merry Christmas", "bpm": 110, "vorspiel": true, "info": "V/D" },
   { "title": "54. Hallelujah", "bpm": 60, "vorspiel": false, "info": "6/8, Schlagzeug beginnt" },
-  { "title": "1. Sportmarsch", "bpm": 110, "vorspiel": false, "info": "V/D" },
-  { "title": "47. Amsterdam", "bpm":120, "vorspiel":true, "info":"V/D"}
+  { "title": "1. Sportmarsch", "bpm": 110, "vorspiel": false, "info": "V/N" },
+  { "title": "47. Amsterdam", "bpm":120, "vorspiel":true, "info":"V/D"},
+  { "title": "2. Mecklenburger", "bpm":110, "vorspiel":false, "info":"V/N"},
+  { "title": "3. Rennsteiglied", "bpm":110, "vorspiel":false, "info": "A/N/D"},
+  { "title": "4. Unter Erlen", "bpm":110, "vorspiel":false, "info":"V/D"},
+  { "title": "5. Von den Bergen","bpm":110, "vorspiel":false, "info":"V/D"},
+  { "title": "6. Köhlerliesel", "bpm":110, "vorspiel":false, "info":"A/N/D"},
+  { "title": "7. Auf der Elbe",  "bpm":110, "vorspiel":false, "info":"V/D"},
+  { "title": "8. Fährmann", "bpm":110, "vorspiel":false, "info":"A/D"},
+  { "title": "9. Jägermarsch", "bpm":110, "vorspiel":false, "info":"A/N/D"},
+  { "title": "10. Susi", "bpm":110, "vorspiel":false, "info":"A/D"},
+  { "title": "11. Lola", "bpm":110, "vorspiel":true, "info":"V/D"},
+  { "title": "12. Hoch auf dem gelben Wagen", "bpm":110, "vorspiel":false, "info":"V/D"},
+  { "title": "13. Glück auf", "bpm":110, "vorspiel":false, "info":"V/N"},
+  { "title": "14. Pommernlied", "bpm":110, "vorspiel":false, "info":"V/N"}
 ]

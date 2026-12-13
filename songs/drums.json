@@ -1,5 +1,6 @@
 [
-  { "title": "Mein Schlagzeug-Titel", "bpm": 120, "vorspiel": true, "info": "Marsch, 2/4" },
-  { "title": "Zweiter Titel", "bpm": 108, "vorspiel": 4 },
-  { "title": "Dritter Titel", "bpm": 100, "vorspiel": false }
+  { "title": "58. Merry Christmas", "bpm": 110, "vorspiel": true, "info": "V/D" },
+  { "title": "54. Hallelujah", "bpm": 60, "vorspiel": false, "info": "6/8, Schlagzeug beginnt" },
+  { "title": "1. Sportmarsch", "bpm": 110, "vorspiel": false, "info": "V/D" },
+  { "title": "47. Amsterdam", "bpm":120, "vorspiel":true, "info":"V/D"}
 ]

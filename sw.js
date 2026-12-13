@@ -1,22 +1,18 @@
 /* Mölodie – Service Worker (deine Version + Offline-Ergänzungen)
    Mit Netz: immer die neueste Fassung vom Server. Bei Ausfall oder nach 3 s: gespeicherte Fassung.
+   Alle Programmteile (lib/) liegen jetzt im eigenen Ordner, kein Server von außen nötig.
    Neu gegenüber vorher: Vorab-Speichern beim Installieren, Start auch ohne Netz bei abweichender Adresse,
    Audio-Teilabrufe (Range) aus dem Speicher. */
-const C = 'moelodie-4';
-const CORE = ['./', 'index.html', 'manifest.json', 'icon-192.png', 'icon-512.png'];
-const LIBS = [
-  'https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js',
-  'https://cdn.jsdelivr.net/npm/opensheetmusicdisplay@1.8.9/build/opensheetmusicdisplay.min.js'
-];
+const C = 'moelodie-5';
+const CORE = ['./', 'index.html', 'manifest.json', 'icon-192.png', 'icon-512.png',
+  'lib/jszip.min.js', 'lib/opensheetmusicdisplay.min.js'];
 const wait = ms => new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ms));
 
 self.addEventListener('install', e => {
   self.skipWaiting();
-  e.waitUntil(caches.open(C).then(c => Promise.all([
-    ...CORE.map(u => fetch(u, { cache: 'reload' }).then(r => r.ok && c.put(u, r)).catch(() => {})),
-    ...LIBS.map(u => fetch(u, { mode: 'cors' }).catch(() => fetch(u, { mode: 'no-cors' }))
-      .then(r => (r.ok || r.type == 'opaque') && c.put(u, r)).catch(() => {}))
-  ])));
+  e.waitUntil(caches.open(C).then(c => Promise.all(
+    CORE.map(u => fetch(u, { cache: 'reload' }).then(r => r.ok && c.put(u, r)).catch(() => {}))
+  )));
 });
 
 self.addEventListener('activate', e => e.waitUntil(

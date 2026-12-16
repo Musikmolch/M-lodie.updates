@@ -276,6 +276,7 @@ button,select{min-height:48px;font-size:1rem}
   <div class="row" style="margin:.2rem 0 .7rem"><label class="sw"><input type="checkbox" id="lp"><span>Loop</span></label><label class="sl">von Takt<input id="la" type="number" min="1" value="1"></label><label class="sl">bis Takt<input id="lb" type="number" min="1" value="8"></label></div>
   <label class="sw" style="margin:.2rem 0 .7rem"><span>🫱 Rechtshänder</span><input type="checkbox" id="hand"><span>Linkshänder 🫲</span></label>
    <label class="sw" style="margin:.2rem 0 .7rem"><input type="checkbox" id="notes"><span>Noten statt Zahlen</span></label>
+  <label class="sw" id="zsw" hidden style="margin:.2rem 0 .7rem"><input type="checkbox" id="zet" checked><span><b>📄 Zettel-Ansicht</b><small id="zhint"></small></span></label>
   <label class="sw" style="margin:.2rem 0 .7rem"><input type="checkbox" id="stems"><span>Notenhälse in der Tabulatur</span></label>
   
   
@@ -461,7 +462,7 @@ function unfold(x){const d=new DOMParser().parseFromString(x,'text/xml'),ps=[...
  const s=new XMLSerializer().serializeToString(d);return s.startsWith('<?xml')?s:'<?xml version="1.0" encoding="UTF-8"?>'+s}
 async function open(e0){const f=e0.file;S.obpm=+e0.bpm||0;S.hint=Array.isArray(e0.hinweise)?e0.hinweise:[];if(e0.bpm){$('#tempo').value=e0.bpm;$('#tempo').oninput()}try{if(!osmd)throw new Error('OSMD fehlt');S.msg='Lade Song …';stopAll();AU=e0.audio?new Audio('songs/'+e0.audio):null;if(AU){AU.preservesPitch=true;S.ab=e0.audioBpm||100;S.ao=e0.audioOffset||0}const buf=await(await fetch('songs/'+f,{cache:'no-cache'})).arrayBuffer();let x;
  if(/\.mxl$/i.test(f)){const z=await JSZip.loadAsync(buf),c=new DOMParser().parseFromString(await z.file('META-INF/container.xml').async('string'),'text/xml').querySelector('rootfile').getAttribute('full-path');x=await z.file(c).async('string')}else x=new TextDecoder().decode(buf);
- x=unfold(x);await osmd.load(stripBass(x));Object.assign(S,parse(x));if(!e0.bpm){const tm=/<sound[^>]*\btempo="([\d.]+)"/.exec(x);if(tm){S.obpm=Math.max(25,Math.min(150,Math.round(+tm[1]/(S.bq||1))));$('#tempo').value=S.obpm;$('#tempo').oninput()}}S.msg='';fillVoices()}catch(e){S.msg=(!osmd||(typeof JSZip==='undefined'&&/\.mxl$/i.test(f)))?'Notenprogramm nicht geladen. Ordner lib/ auf dem Server prüfen oder mit Internet öffnen.':'Song konnte nicht geladen werden';console.error(e)}}
+ x=unfold(x);await osmd.load(stripBass(x));Object.assign(S,parse(x));if(!e0.bpm){const tm=/<sound[^>]*\btempo="([\d.]+)"/.exec(x);if(tm){S.obpm=Math.max(25,Math.min(150,Math.round(+tm[1]/(S.bq||1))));$('#tempo').value=S.obpm;$('#tempo').oninput()}}S.msg='';window.ZT&&ZT.reset();fillVoices();window.ZT&&ZT.load(e0,f).then(ok=>{if(ok&&!LIVE)applyVis()}).catch(()=>{})}catch(e){S.msg=(!osmd||(typeof JSZip==='undefined'&&/\.mxl$/i.test(f)))?'Notenprogramm nicht geladen. Ordner lib/ auf dem Server prüfen oder mit Internet öffnen.':'Song konnte nicht geladen werden';console.error(e)}}
 function chordsOf(p){const m=new Map();p.ev.forEach(e=>{if(e.m==null)return;const k=Math.round(e.s*1000);(m.get(k)||m.set(k,{s:e.s,d:e.d,ch:[]}).get(k)).ch.push(e.m)});
  return[...m.values()].map(c=>{c.ch.sort((a,b)=>a-b);c.d=Math.max(c.d,.05);const i=chI(c.ch);return{...c,ci:i,m:null,g:i<0?null:P.g.akk[i]}}).sort((a,b)=>a.s-b.s)}
 const vn=t=>String(t).replace(/ \(\d+\)$/,'').trim().toLowerCase();
@@ -474,7 +475,7 @@ function pick(){const v=$('#voice').value;stopAll();if(v===''){S.mel=[];if(LIVE)
  S.sel=+v;{const so=SL[+$('#song').value];$('#ptn').textContent=so?so.title:'';$('#ptv').textContent=S.parts[S.sel].name;$('#ltn').textContent=$('#ptn').textContent;$('#ltv').textContent=$('#ptv').textContent}const ak=/^akkord$/i.test(S.parts[S.sel].name.trim());P.ins=ak?'akk':/^sopran/i.test(S.parts[S.sel].name.trim())?'sop':'bar';refs();S.mel=ak?chordsOf(S.parts[S.sel]):S.parts[S.sel].ev.map(e=>({...e})).sort((a,b)=>a.s-b.s);const tp=S.parts.find(p=>p.tab&&p.name==S.parts[S.sel].name);S.tabIdx=tp?S.parts.indexOf(tp):-1;if(tp)S.mel.forEach(n=>n.g=tp.tab[Math.round(n.s*1000)]||(ak?n.g:undefined));if(ak)S.mel=S.mel.filter(n=>n.g);S.tv=1;S.vis=S.parts.map(()=>false);$('#notes').checked=false;S.aud=S.parts.map((_,i)=>i!=S.sel);
  S.acc=[];S.parts.forEach((q,i)=>q.skip||q.ev.forEach(e=>S.acc.push({...e,p:i})));S.acc.sort((a,b)=>a.s-b.s);buildParts();applyVis()}
 function buildParts(){$('#parts').innerHTML=S.parts.map((p,i)=>p.skip||p.tab?'':`<div class="pr"><span>${p.name}${p.tab?' (Tab)':''}</span><label><input type="checkbox" data-a="v" data-i="${i}" ${S.vis[i]?'checked':''} ${i==S.sel&&!S.tv?'disabled':''}> sichtbar</label><label><input type="checkbox" data-a="a" data-i="${i}" ${S.aud[i]||i==S.sel?'checked':''} ${i==S.sel?'disabled':''}> hörbar</label></div>`).join('')}
-function applyVis(){if(LIVE){LREADY=1;buildLive();return}TV=S.tv&&!S.vis[S.sel];$('#score').classList.toggle('tv',TV);$('#osmdc').style.display=TV?'none':'';$('#tabv').style.display=TV?'block':'none';if(TV){buildTab();return}$('#tcur').style.display='none';lastOT=-1;$('#score').scrollTop=0;
+function applyVis(){if(LIVE){LREADY=1;buildLive();return}TV=S.tv&&!S.vis[S.sel];$('#score').classList.toggle('tv',TV);$('#osmdc').style.display=TV?'none':'';$('#tabv').style.display=TV?'block':'none';if(TV){if(window.ZT&&ZT.use()){ZT.show();$('#tabv').style.display='none';return}window.ZT&&ZT.hide();buildTab();return}window.ZT&&ZT.hide();$('#tcur').style.display='none';lastOT=-1;$('#score').scrollTop=0;
  osmd.Sheet.Instruments.forEach((x,i)=>x.Visible=!!S.vis[i]&&!S.parts[i].tab);osmd.render();osmd.cursor.show();
  const c=osmd.cursor;c.reset();ts=[];pos=[];do{ts.push(c.Iterator.currentTimeStamp.RealValue*4);const el=c.cursorElement;pos.push([el.offsetLeft,el.offsetTop,el.offsetHeight]);c.next()}while(!c.Iterator.EndReached);c.reset();ci=0}
 $('#parts').onchange=e=>{const t=e.target,i=+t.dataset.i;if(t.dataset.a=='v'){S.vis[i]=t.checked;$('#notes').checked=!!S.vis[S.sel];applyVis()}else S.aud[i]=t.checked};
@@ -536,7 +537,7 @@ let drag=null;
  sc.addEventListener('pointermove',e=>{if(drag){const d=e.clientX-drag.x;if(Math.abs(d)>6)drag.m=1;if(drag.m){TO=Math.max(0,Math.min(TG.W-sc.clientWidth,drag.o-d));$('#tabv').style.transform=`translate3d(${-TO}px,0,0)`}}});
  sc.addEventListener('pointerup',()=>setTimeout(()=>{drag=null},0));sc.addEventListener('pointercancel',()=>{drag=null})})();
 function jump(x){seek(x);S.pts=S.cnt=0;S.fb=null}
-$('#score').onclick=e=>{if(!pos.length||!S.mel.length)return;
+$('#score').onclick=e=>{if(window.ZT&&ZT.live)return;if(!pos.length||!S.mel.length)return;
  if(TV&&drag&&drag.m)return;
  if(TV){const sc=$('#score'),r=sc.getBoundingClientRect(),x=e.clientX-r.left+TO,y=e.clientY-r.top+sc.scrollTop,row=Math.min(TG.rows-1,Math.floor(y/TG.RH)),col=Math.max(0,Math.min(TG.per-1,Math.floor(x/TG.mw))),i=row*TG.per+col;if(i>=S.ms.length-1)return;
   const len=S.ms[i+1]-S.ms[i],fr=Math.max(0,Math.min(1,(x-col*TG.mw-12)/(TG.mw-24)));let t=S.ms[i]+Math.round(fr*len*2)/2,b=-1,bd=14;
@@ -560,7 +561,7 @@ function buildTab(){const sc=$('#score'),nM=S.ms.length-1,RH=Math.max(80,sc.clie
   h+=hintSvg(cnt,nM,2,nM,mw,true,RH,ty,sp,fz,12);
  $('#tabv').innerHTML=`<svg width="${W}" height="${RH}" style="display:block">${h}</svg>`;ci=0;tcSet=0;$('#tcur').dataset.h=''}
 function tx(t){const nM=S.ms.length-1;let i=0;while(i<nM-1&&t>=S.ms[i+1]-1e-6)i++;const f=Math.max(0,Math.min(1,(t-S.ms[i])/(S.ms[i+1]-S.ms[i])));return[(i%TG.per)*TG.mw+12+f*(TG.mw-24),Math.floor(i/TG.per)*TG.RH,Math.floor(i/TG.per)]}
-function sync(){if(!ts.length)return;
+function sync(){if(window.ZT&&ZT.live){ZT.sync(DT());return}if(!ts.length)return;
  if(TV){const T=DT(),sc=$('#score'),p=tx(T);if(T!==lastT){lastT=T;TO=Math.max(0,Math.min(TG.W-sc.clientWidth,p[0]-sc.clientWidth*.3));$('#tabv').style.transform=`translate3d(${-TO}px,0,0)`}const tc=$('#tcur');if(tc.dataset.h!=TG.RH){tc.dataset.h=TG.RH;tc.style.cssText=`display:block;left:0;top:4px;height:${TG.RH-12}px`}tc.style.transform=`translate3d(${p[0]-TO}px,0,0)`;return}const c=osmd.cursor;if(ci>0&&S.t<ts[ci]-1e-6){c.reset();ci=0;lastOT=-1;$('#score').scrollTop=0}let m=0;
  while(ci+1<ts.length&&ts[ci+1]<=S.t+1e-6){c.next();ci++;m=1}if(m&&c.cursorElement){const ot=c.cursorElement.offsetTop;if(ot!==lastOT){lastOT=ot;$('#score').scrollTo({top:Math.max(0,ot-14),behavior:'smooth'})}}}
 let CN=0,VB=null,LS={};
@@ -1060,4 +1061,5 @@ function renderCats(arr,box,cb){box.textContent='';arr=(arr||[]).filter(s=>s&&s.
 function renderSongs(){const L=$('#slist');L.textContent='';$('#songs .q').textContent=CAT_S||'Titel';let n=0;SL.forEach((so,i)=>{if(CAT_S&&catOf(so)!=CAT_S)return;n++;const b=document.createElement('button'),sp=document.createElement('span');b.className='th';sp.textContent=so.title;b.appendChild(sp);
   b.onclick=()=>{$('#song').value=i;$('#ptn').textContent=so.title;$('#ptv').textContent=P.voice||'';$('#ltn').textContent=so.title;$('#ltv').textContent=P.voice||'';if(LIVE){LREADY=0;LNONE=0;LG=null;$('#lstrip').innerHTML='';$('#lcur').style.display='none'}show(LIVE?'live':'play',1);open(so)};L.appendChild(b)});if(!n)L.innerHTML='<p class="mut">Noch keine Titel in dieser Kategorie.</p>'}
 
-</script></body></html>
+</script><script src="zettel.js"></script>
+</body></html>

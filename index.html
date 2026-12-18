@@ -277,6 +277,7 @@ button,select{min-height:48px;font-size:1rem}
   <label class="sw" style="margin:.2rem 0 .7rem"><span>🫱 Rechtshänder</span><input type="checkbox" id="hand"><span>Linkshänder 🫲</span></label>
    <label class="sw" style="margin:.2rem 0 .7rem"><input type="checkbox" id="notes"><span>Noten statt Zahlen</span></label>
   <label class="sw" id="zsw" hidden style="margin:.2rem 0 .7rem"><input type="checkbox" id="zet" checked><span><b>📄 Zettel-Ansicht</b><small id="zhint"></small></span></label>
+  <label class="sw" id="zfw" hidden style="margin:.2rem 0 .7rem"><input type="checkbox" id="zfc"><span><b>📜 Ganzer Zettel</b><small>alle Blöcke wie auf Papier, die Zeile läuft durch</small></span></label>
   <label class="sw" style="margin:.2rem 0 .7rem"><input type="checkbox" id="stems"><span>Notenhälse in der Tabulatur</span></label>
   
   
@@ -323,7 +324,7 @@ button,select{min-height:48px;font-size:1rem}
 <main id="live" class="tab">
  <div id="lhd"><button class="bk" data-to="songs" aria-label="Zurück"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button><button class="bk" data-act="home" aria-label="Startseite"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h5v-6h4v6h5V10"/></svg></button><div id="ltt"><b id="ltn"></b><small id="ltv"></small></div></div>
  <div id="lscore"><div id="lstrip"></div><div id="lcur"></div><div id="lmsg"></div><div id="lwait">bereit · spiele deinen ersten Ton</div></div>
- <div id="lbar"><button id="lgo" aria-label="Start / Pause">▶</button><button id="lstop" aria-label="Stopp"><i class="sq"></i></button><button id="lzo" aria-label="Kleiner">A−</button><button id="lzi" aria-label="Größer">A+</button><button id="lmicb" aria-label="Mikrofon-Tempo"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg></button><div class="tp"><input id="ltempo" type="range" min="25" max="150" step="any" value="100" aria-label="Tempo"><input id="ltnum" type="number" min="25" max="150" aria-label="BPM"><small>BPM</small><button id="lorig" style="display:none" aria-label="Originaltempo"></button></div></div>
+ <div id="lbar"><button id="lgo" aria-label="Start / Pause">▶</button><button id="lstop" aria-label="Stopp"><i class="sq"></i></button><button id="lzo" aria-label="Kleiner">A−</button><button id="lzi" aria-label="Größer">A+</button><button id="lzt" hidden aria-label="Zettel-Ansicht">📄</button><button id="lmicb" aria-label="Mikrofon-Tempo"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg></button><div class="tp"><input id="ltempo" type="range" min="25" max="150" step="any" value="100" aria-label="Tempo"><input id="ltnum" type="number" min="25" max="150" aria-label="BPM"><small>BPM</small><button id="lorig" style="display:none" aria-label="Originaltempo"></button></div></div>
 <div id="lmic"><div class="mh"><b>Mikrofon-Tempo</b><button id="lmx" aria-label="Schließen">×</button></div>
  <div class="mgrid">
   <div class="mc1">
@@ -640,7 +641,7 @@ function liveDraw(){const m=S.msg||(LNONE?'Für dieses Instrument gibt es in die
  if(LS.lm!==m){LS.lm=m;lm.textContent=m;lm.style.display=m?'flex':'none'}
  const b=OWN.wait?'●':S.run?'⏸':'▶';if(LS.lg!==b){LS.lg=b;$('#lgo').textContent=b}
  const tp=+$('#tempo').value,o=S.obpm&&tp!=S.obpm?'↺ '+S.obpm:'';if(LS.lo!==o){LS.lo=o;const ob=$('#lorig');ob.textContent=o;ob.style.display=o?'':'none'}
- if(!LG)return;const T=DT();if(T===lastLT&&!LG.dirty)return;lastLT=T;LG.dirty=0;
+ if(!LG)return;if(window.ZT&&ZT.liveFrame(DT()))return;const T=DT();if(T===lastLT&&!LG.dirty)return;lastLT=T;LG.dirty=0;
  const p=ltx(T);LG.p=p;
  if(LG.land){LTO=loff(T);LY=0}
  else{LTO=0;LY=LG.rows>1?clmp(p[2]*LG.RH-LG.H0*.3,0,lmaxY()):0}

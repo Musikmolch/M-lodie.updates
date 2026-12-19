@@ -1,9 +1,14 @@
-/* Mölodie – Zettel-Ansicht
+/* Mölodie – Zettel-Ansicht ("Ganzer Zettel")
    Liest einen analogen Notenzettel (PDF, aus Excel gedruckt), gleicht seine Zahlen mit den Griffen der MXL ab
-   und zeigt den Zettel blockweise mit Cursor. Datei: songs/<Name der MXL>.pdf  (oder "zettel" in index.json). */
+   und zeigt den ganzen Zettel in Papierreihenfolge mit Cursor. Datei: songs/<Name der MXL>.pdf  (oder "zettel" in index.json). */
 (function (root) {
   'use strict';
   const VR = /^\s*(sopran|bariton|akkord)\s*\d?\s*$/i;
+  const LETTER = /[A-Za-zÄÖÜäöüß]{2,}/;
+  const NUMTOK = /^[0-9#xX× ]+$/;
+  const DOTS = /^[\s.·•…]+$/;
+  const esc = s => String(s).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+  const clp = (v, a, b) => Math.max(a, Math.min(b, v));
 
   /* ---------- 1. PDF-Textelemente -> Zettel-Blöcke ---------- */
   // Jede Ziffer bekommt ihre x-Position (Ziffer = 2 Einheiten, Leerzeichen = 1 Einheit breit)
@@ -11,15 +16,13 @@
     const out = [];
     for (const it of items) {
       const s = it.str;
-      if (!s || !/[0-9#]/.test(s)) continue;
-      const okx = /^[0-9#xX× ]+$/.test(s), isc = ch => /[0-9#]/.test(ch) || (okx && /[xX×]/.test(ch));
       let tot = 0;
       for (const c of s) tot += c === ' ' ? 1 : 2;
       const k = it.w / tot;
       let cum = 0;
       for (const c of s) {
         const w = c === ' ' ? 1 : 2;
-        if (c !== ' ' && isc(c)) out.push({ t: c.toLowerCase() === '×' ? 'x' : c.toLowerCase(), x: it.x + (cum + w / 2) * k, y: it.y, s: it.s });
+        if (c !== ' ') out.push({ t: c === '×' ? 'x' : c.toLowerCase(), x: it.x + (cum + w / 2) * k, y: it.y, s: it.s });
         cum += w;
       }
     }
@@ -27,62 +30,118 @@
   }
 
   function parseSheet(items) {
-    const runs = items.filter(i => /^[0-9#xX× ]+$/.test(i.str) && i.str.replace(/ /g, '').length >= 2 && /[0-9]/.test(i.str));
-    if (!runs.length) return null;
-    const xmin = Math.min(...runs.map(r => r.x));
-    // Blockbeschriftungen (A, B, C1 …) stehen links neben den Ziffern
-    const labItems = items.filter(i => i.x < xmin - 4 && /\S/.test(i.str)).sort((a, b) => b.y - a.y || a.x - b.x);
-    const labels = [];
-    for (const it of labItems) {
-      const l = labels[labels.length - 1];
-      if (l && Math.abs(l.y - it.y) < 3) l.t += it.str.trim(); else labels.push({ y: it.y, t: it.str.trim() });
+    items = items.filter(i => i.str && /\S/.test(i.str));
+    // Blockbeschriftungen (A, B1, C2, I …): einzelner Großbuchstabe (ggf. mit Ziffer), steht ganz links in seiner Zeile
+    const used = new Set(), labs = [];
+    for (const it of items) {
+      const t = it.str.trim();
+      if (!/^[A-Z]([0-9]{1,2})?$/.test(t)) continue;
+      if (items.some(o => o !== it && Math.abs(o.y - it.y) < 3 && o.x < it.x - 2)) continue;
+      let txt = t, end = it.x + it.w;
+      used.add(it);
+      if (t.length === 1) for (let n = 0; n < 2; n++) {
+        const d = items.find(o => !used.has(o) && /^[0-9]$/.test(o.str.trim()) && Math.abs(o.y - it.y) < 3 && o.x >= end - 1.5 && o.x <= end + 4);
+        if (!d) break;
+        used.add(d); txt += d.str.trim(); end = d.x + d.w;
+      }
+      labs.push({ y: it.y, t: txt });
     }
-    const labs = labels.filter(l => /^[A-Za-z][0-9]{0,2}$/.test(l.t));
+    labs.sort((a, b) => b.y - a.y);
     if (!labs.length) labs.push({ y: Infinity, t: '' });
-    const rest = items.filter(i => !(i.x < xmin - 4));
-    const dg = chars(rest).sort((a, b) => b.y - a.y || a.x - b.x);
-    // Zeilen (gleiche y)
+    const rest = items.filter(i => !used.has(i));
+    const num = rest.filter(i => !LETTER.test(i.str) && NUMTOK.test(i.str));
+    const tx = rest.filter(i => LETTER.test(i.str));
+    const dots = rest.filter(i => !LETTER.test(i.str) && DOTS.test(i.str));
+    const ch = chars(num).filter(c => /[0-9#x]/.test(c.t));
+    if (!ch.length) return null;
+    // Hauptschriftgröße der Ziffern -> größere = Griffe, deutlich kleinere = Marken (Orientierung)
+    const cnt = {};
+    ch.forEach(c => { const k = Math.round(c.s * 2) / 2; cnt[k] = (cnt[k] || 0) + 1 });
+    const s0 = +Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a])[0];
+    const big = ch.filter(c => c.s >= 0.8 * s0), small = ch.filter(c => c.s < 0.8 * s0);
+    // Zeilen (gleiche y) und daraus Notenzeilen (Zahlenstapel aus 1–3 Zeilen)
+    big.sort((a, b) => b.y - a.y || a.x - b.x);
     const rows = [];
-    for (const c of dg) {
+    for (const c of big) {
       const r = rows[rows.length - 1];
-      if (r && Math.abs(r.y - c.y) < 2.5) r.ch.push(c); else rows.push({ y: c.y, s: c.s, ch: [c] });
+      if (r && Math.abs(r.y - c.y) < 2.5) r.ch.push(c); else rows.push({ y: c.y, ch: [c] });
     }
-    const blocks = labs.map(l => ({ label: l.t, y: l.y, note: '', rows: [] }));
+    let minDy = Infinity;
+    for (let i = 1; i < rows.length; i++) { const d = rows[i - 1].y - rows[i].y; if (d > 0.3 * s0 && d < minDy) minDy = d }
+    if (!isFinite(minDy)) minDy = 1.3 * s0;
+    const pitch = clp(minDy / s0, 0.9, 1.35);
+    const lines = [];
     for (const r of rows) {
+      const l = lines[lines.length - 1];
+      if (l && l.yBot - r.y <= 1.25 * minDy) { l.ch.push(...r.ch); l.yBot = r.y } else lines.push({ yTop: r.y, yBot: r.y, ch: [...r.ch], ex: [] });
+    }
+    // Zelle = Zahlen übereinander (gleiche x); Marken, Pausen und Texte der jeweils nächsten Zeile zuordnen
+    for (const l of lines) {
+      const cs = l.ch.sort((a, b) => a.x - b.x), cl = [], tol = 0.3 * s0;
+      for (const c of cs) {
+        const k = cl[cl.length - 1];
+        if (k && c.x - k.x < tol) { k.c.push(c); k.x = k.c.reduce((a, q) => a + q.x, 0) / k.c.length } else cl.push({ x: c.x, c: [c], marks: [] });
+      }
+      cl.forEach(k => { k.c.sort((a, b) => b.y - a.y); k.g = k.c.map(q => q.t).join(''); k.y = k.c[0].y });
+      const dx = cl.slice(1).map((k, i) => k.x - cl[i].x).sort((a, b) => a - b);
+      l.cw = dx.length ? dx[dx.length >> 1] : s0 * 0.87;
+      l.cells = cl;
+    }
+    const near = (y, l) => y > l.yTop ? y - l.yTop : y < l.yBot ? l.yBot - y : 0;
+    const nearest = y => lines.reduce((b, l) => !b || near(y, l) < near(y, b) ? l : b, null);
+    const markLine = y => { let b = null; for (const l of lines) { if (y <= l.yBot + 0.4 * s0 && (!b || l.yBot - y < b.yBot - y)) b = l } return b };
+    const attach = (it, kind) => {
+      const xc = it.x + it.w / 2, l = markLine(it.y);
+      if (l) {
+        let bc = null, bd = Infinity;
+        for (const c of l.cells) { const d = Math.abs(c.x - xc); if (d < bd) { bd = d; bc = c } }
+        if (bc && bd <= 0.6 * l.cw) { bc.marks.push({ t: it.str.trim(), x: xc, y: it.y, s: it.s }); return }
+      }
+      const n = nearest(it.y);
+      if (n && near(it.y, n) <= 1.6 * s0) n.ex.push({ k: kind, t: it.str.trim(), x: it.x, y: it.y, s: it.s, w: it.w });
+    };
+    for (const c of small) attach({ str: c.t, x: c.x - 0.28 * c.s, y: c.y, s: c.s, w: 0.56 * c.s }, 'mk');
+    for (const d of dots) {
+      const l = nearest(d.y);
+      if (l && near(d.y, l) <= 0.4 * s0) l.ex.push({ k: 'ps', t: d.str.trim(), x: d.x, y: d.y, s: d.s, w: d.w });   // Pause (… / .. / .)
+      else attach(d, 'mk');
+    }
+    for (const t of tx) {
+      const l = nearest(t.y);
+      if (l && near(t.y, l) <= 1.6 * s0) l.ex.push({ k: 'tx', t: t.str.trim(), x: t.x, y: t.y, s: t.s, w: t.w });
+    }
+    // Koordinaten in em (Ziffernhöhe = 1 em) umrechnen
+    let X0 = Infinity;
+    for (const l of lines) { l.cells.forEach(c => { X0 = Math.min(X0, c.x - 0.3 * s0) }); l.ex.forEach(e => { X0 = Math.min(X0, e.x) }) }
+    const blocks = labs.map(b => ({ label: b.t, y: b.y, lines: [], pitch }));
+    const em = v => Math.round(v * 1000) / 1000;
+    for (const l of lines) {
       let b = null, bd = Infinity;
-      for (const k of blocks) { const d = k.y - r.y; if (d >= -4 && d < bd) { bd = d; b = k } }
-      if (b) b.rows.push(r);
-    }
-    for (const it of rest) {
-      if (/[A-Za-zÄÖÜäöü]{3,}/.test(it.str) && it.s <= 10.5) {
-        let b = null, bd = Infinity;
-        for (const k of blocks) { const d = k.y - it.y; if (d >= -4 && d < bd) { bd = d; b = k } }
-        if (b) b.note = (b.note + ' ' + it.str.trim()).trim();
-      }
-    }
-    const out = [];
-    for (const b of blocks) {
-      if (!b.rows.length) continue;
-      const lines = [];
-      for (const r of b.rows) {
-        const l = lines[lines.length - 1];
-        if (l && l.y - r.y < 1.45 * r.s) { l.ch.push(...r.ch); l.y = r.y } else lines.push({ y: r.y, ch: [...r.ch] });
-      }
-      const L = lines.map(l => {
-        const cs = l.ch.sort((a, b) => a.x - b.x), tol = 0.3 * cs[0].s, cl = [];
-        for (const c of cs) {
-          const k = cl[cl.length - 1];
-          if (k && c.x - k.x < tol) { k.c.push(c); k.x = k.c.reduce((a, q) => a + q.x, 0) / k.c.length } else cl.push({ x: c.x, c: [c] });
+      for (const k of blocks) { const d = k.y - l.yTop; if (d >= -4 && d < bd) { bd = d; b = k } }
+      if (!b) continue;
+      let Yt = l.yTop;
+      l.ex.forEach(e => { Yt = Math.max(Yt, e.y) });
+      let w = 0, h = 0;
+      const cells = l.cells.map((c, i) => {
+        const o = {
+          g: c.g, rel: i ? Math.round((c.x - l.cells[i - 1].x) / l.cw * 100) / 100 : 1,
+          xe: em((c.x - X0) / s0), ye: em((Yt - c.y) / s0 - (pitch - 1) / 2), n: c.g.length, marks: []
+        };
+        w = Math.max(w, o.xe + 0.7); h = Math.max(h, o.ye + o.n * pitch);
+        for (const m of c.marks) {
+          const f = m.s / s0, mm = { t: m.t, xe: em((m.x - X0) / s0), ye: em((Yt - m.y) / s0 + 0.8 - 0.8 * f), fe: em(f) };
+          o.marks.push(mm); h = Math.max(h, mm.ye + f);
         }
-        const dx = cl.slice(1).map((k, i) => k.x - cl[i].x).sort((a, b) => a - b), cw = dx.length ? dx[dx.length >> 1] : 1;
-        return cl.map((k, i) => ({
-          g: k.c.sort((a, b) => b.y - a.y).map(q => q.t).join(''),
-          gap: i ? Math.max(0, Math.round((k.x - cl[i - 1].x) / cw) - 1) : 0,
-          rel: i ? Math.round((k.x - cl[i - 1].x) / cw * 100) / 100 : 1
-        }));
+        return o;
       });
-      out.push({ label: b.label, note: b.note, lines: L });
+      const extras = l.ex.map(e => {
+        const f = e.s / s0, o = { k: e.k, t: e.t, xe: em((e.x - X0) / s0), ye: em((Yt - e.y) / s0 + 0.8 - 0.8 * f), fe: em(f) };
+        w = Math.max(w, o.xe + e.w / s0 + 0.2); h = Math.max(h, o.ye + f);
+        return o;
+      });
+      b.lines.push({ cells, extras, w: em(w + 0.3), h: em(h + 0.15) });
     }
+    const out = blocks.filter(b => b.lines.length);
     return out.length ? out : null;
   }
 
@@ -90,11 +149,15 @@
   function parseSheets(pages) {
     const stream = [];
     pages.forEach((its, p) => its.forEach(it => stream.push({ ...it, y: it.y - p * 5000 })));
-    stream.sort((a, b) => b.y - a.y || b.x - a.x);
+    const heads = stream.filter(i => VR.test(i.str) && i.s >= 10.5);
+    // Kopfzeile eines Blatts (Titel, Stimme, Stück) gehört nicht zum Zettel
+    const inHead = i => heads.some(h => Math.abs(h.y - i.y) < 4);
+    stream.sort((a, b) => b.y - a.y || a.x - b.x);
     const sheets = [];
     let cur = null;
     for (const it of stream) {
       if (VR.test(it.str) && it.s >= 10.5) { cur = { voice: it.str.trim(), items: [] }; sheets.push(cur); continue }
+      if (inHead(it)) continue;
       if (!cur) { cur = { voice: '', items: [] }; sheets.push(cur) }
       cur.items.push(it);
     }
@@ -115,7 +178,7 @@
   // (1–3 mit Abstand sind Ventilgriffe, also Noten).
   function expand(block) {
     const cells = [];
-    block.lines.forEach((l, li) => l.forEach((c, ci) => cells.push({ li, ci, g: c.g, rel: c.rel === undefined ? 1 : c.rel, mk: 0, cnt: 0 })));
+    block.lines.forEach((l, li) => l.cells.forEach((c, ci) => cells.push({ li, ci, g: c.g, rel: c.rel === undefined ? 1 : c.rel, mk: 0, cnt: 0 })));
     const out = [];
     let open = -1;
     for (let i = 0; i < cells.length; i++) {
@@ -138,7 +201,8 @@
           for (let r = 1; r < n; r++) out.push(...seg);
           open = -1;
         }
-      } else out.push(i);
+      } else if (c.g === 'x') c.cnt = 1;
+      else out.push(i);
     }
     block.cells = cells;
     block.exp = out;
@@ -188,11 +252,13 @@
     const N = G.length, B = 6, SKIP = 2, INF = 1e9;
     const best = new Array(N + 1).fill(INF), back = new Array(N + 1).fill(null);
     best[0] = 0;
+    // Zettel ohne Blockeinteilung (ein einziger Block): großzügiger vergleichen
+    const tol = blocks.length === 1 ? 0.4 : 0.15;
     for (let i = 0; i < N; i++) {
       if (best[i] >= INF) continue;
       if (best[i] + SKIP < best[i + 1]) { best[i + 1] = best[i] + SKIP; back[i + 1] = { skip: 1, from: i } }
       blocks.forEach((b, bi) => {
-        const L = b.seq.length, thr = Math.max(3, Math.floor(L * 0.15));
+        const L = b.seq.length, thr = Math.max(3, Math.floor(L * tol));
         if (!L) return;
         const costs = band(b.seq, G, i, B);
         for (let m = Math.max(1, L - B); m < costs.length; m++) {
@@ -209,7 +275,16 @@
       if (!k.skip) tiles.push({ b: k.b, start: k.from, end: j, cost: k.c });
       j = k.from;
     }
-    return tiles.reverse();
+    tiles.reverse();
+    // Gleiche Blöcke (z. B. zweimal „B1“ mit gleichem Inhalt): in Papierreihenfolge der Reihe nach verwenden
+    const sig = b => b.label + '|' + b.seq.join(',');
+    let last = -1;
+    for (const t of tiles) {
+      const s = sig(blocks[t.b]), same = blocks.map((b, i) => i).filter(i => sig(blocks[i]) === s);
+      t.b = same.find(i => i > last) ?? same[0];
+      last = t.b;
+    }
+    return tiles;
   }
 
   function bind(G, sheet) {
@@ -238,68 +313,69 @@
     for (let i = 0; i < G.length; i++) { if (nm[i]) last = nm[i]; fw[i] = last }
     const fi = nm.find(x => x);
     for (let i = 0; i < G.length && !fw[i]; i++) fw[i] = fi ? { ...fi, pre: 1 } : null;
-    return { blocks, tiles, nm: fw, first, coverage: G.length ? cov / G.length : 0 };
+    const played = new Set(tiles.map(t => t.b));
+    return { blocks, tiles, nm: fw, first, coverage: G.length ? cov / G.length : 0, unplayed: blocks.map((b, i) => i).filter(i => !played.has(i)) };
   }
 
-  /* ---------- 3. Anzeige (normale Spielansicht und Live-Notenzettel) ---------- */
+  /* ---------- 3. Anzeige: ganzer Zettel ---------- */
   const API = { parseSheets, expand, tile, bind, live: false };
 
   if (typeof document !== 'undefined') {
     const css = document.createElement('style');
     css.textContent = `
-.zettel{display:none;padding:.4rem .5rem .6rem;color:#1b1200;font-size:clamp(20px,5.4vw,28px)}
-#score.zt{height:auto!important;min-height:150px;max-height:46dvh;overflow:auto!important;touch-action:pan-y}
-#score.zt #zettel{display:block}
-#score.zt.zf{height:44dvh!important;min-height:200px;max-height:none!important;overflow:hidden!important}
-#score.zt.zf #zettel{display:none}
-#score.zt.zf #zfull{display:flex;height:100%}
+#score.zt{height:46dvh!important;min-height:200px;max-height:none!important;overflow:hidden!important}
+#score.zt #zfull{display:flex;height:100%}
 #lscore.lz #lstrip{visibility:hidden}
-#lscore.lz.lf #lzettel{display:none!important}
-#lscore.lz.lf #lzfull{display:flex;position:absolute;inset:0;font-size:calc(clamp(22px,min(6.4vw,8.5dvh),46px)*var(--zs,1))}
+#lscore.lz #lzfull{display:flex;position:absolute;inset:0;font-size:calc(clamp(22px,min(6.4vw,8.5dvh),46px)*var(--zs,1))}
 .zfv{display:none;flex-direction:column;color:#1b1200;font-size:clamp(20px,5.4vw,28px)}
-.zfv .zbar{padding:.4rem .6rem 0;margin-bottom:.2rem}
-.zvp{flex:1;min-height:0;overflow:hidden;position:relative;touch-action:none}
-.zcont{position:absolute;left:0;top:0;padding:.3rem .6rem .8rem;will-change:transform;transition:transform .35s ease-out}
-.zcont .zbw{margin-bottom:.7rem;opacity:.5;transition:opacity .3s;width:max-content}
-.zcont .zbw.act{opacity:1}
-.zcont .zl{flex-wrap:nowrap}
-#lscore.lz:not(.lf) #lzettel{display:block;position:absolute;inset:0;overflow-y:auto;touch-action:pan-y;font-size:calc(clamp(22px,min(6.4vw,8.5dvh),46px)*var(--zs,1));padding:.5rem .6rem .8rem}
-.zbar{display:flex;gap:.3rem;flex-wrap:wrap;align-items:center;margin-bottom:.4rem;font-size:.8rem}
+.zfv .zbar{display:flex;gap:.3rem;flex-wrap:wrap;align-items:center;padding:.4rem .6rem 0;margin-bottom:.2rem;font-size:.8rem}
 .zchip{display:inline-block;min-width:2.1rem;text-align:center;padding:.15rem .5rem;border-radius:999px;font-weight:800;font-size:.85rem;border:2px solid var(--zc);background:#fff;color:#1b1200;cursor:pointer}
 .zchip.on{background:var(--zc);color:#fff}
 .zinfo{margin-left:auto;color:#6b6450;font-weight:600}
-.zblk{border:2px solid var(--zc);border-radius:8px;padding:.35rem .5rem .1rem 2.1rem;position:relative;background:#fffdf7}
+.zloop{display:inline-block;padding:.15rem .55rem;border-radius:999px;font-weight:700;font-size:.8rem;background:#c0630b;color:#fff;cursor:pointer}
+.zloop[hidden]{display:none}
+.zvp{flex:1;min-height:0;overflow:hidden;position:relative;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.zcont{position:absolute;left:0;top:0;padding:.3rem .6rem .8rem;will-change:transform;transition:transform .35s ease-out}
+.zcont .zbw{margin-bottom:.7rem;opacity:.5;transition:opacity .3s}
+.zcont .zbw.act{opacity:1}
+.zblk{border:2px solid var(--zc);border-radius:8px;padding:.35rem .4rem .1rem 2.1rem;position:relative;background:#fffdf7;box-sizing:border-box;width:calc(var(--vw,100vw) - 1.3rem)}
 .zlab{position:absolute;left:.45rem;top:.3rem;font:800 1.05rem system-ui;color:var(--zc)}
-.znote{position:absolute;right:.5rem;top:.25rem;font-size:.75rem;color:#c0630b;font-weight:600}
-.zl{display:flex;flex-wrap:wrap;gap:0 .95em;margin:.1rem 0 .5rem;font:800 1em/1.15 system-ui}
-.zg{display:flex}
-.zc{display:inline-flex;flex-direction:column;justify-content:flex-end;align-items:center;min-width:.95em;min-height:calc(var(--r)*1.15em);border-radius:6px;cursor:pointer}
-.zc.mk{color:#c0630b;justify-content:flex-end}
+.zlw{overflow:hidden;margin:.1rem 0 .35rem}
+.zl{position:relative;font:800 1em/1 system-ui;transition:transform .3s ease-out}
+.zc{position:absolute;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;line-height:calc(var(--p)*1em);padding:0 .06em;border-radius:6px;cursor:pointer}
+.zc b{display:block;font-weight:800}
 .zc.cur{background:#e8a22c;box-shadow:0 0 0 2px #e8a22c}
 .zc.nx{outline:2px dashed #e8a22c;outline-offset:-2px}
+.zc.lp{background:rgba(232,162,44,.3)}
+.zc.cur.lp{background:#e8a22c}
+.zc.ls{outline:3px solid #c0630b;outline-offset:1px}
+.zm{position:absolute;color:#c0630b;font-weight:800;pointer-events:none;line-height:1}
+.zs{position:absolute;transform:translateX(-50%);color:#c0630b;font-weight:700;line-height:1;pointer-events:none}
+.zx{position:absolute;line-height:1;white-space:nowrap;pointer-events:none;font-weight:600}
+.zx.tx{font-style:italic;color:#37608f}
+.zx.ps,.zx.mk{color:#c0630b;font-weight:800}
 #zsw[hidden],#lzt[hidden]{display:none!important}#zhint{display:block;font-weight:400;opacity:.8}
 #lzt{font-size:1.1rem}#lzt.off{opacity:.45}`;
     document.head.appendChild(css);
   }
 
-  const COL = { A: '#2e8b3a', B: '#e67e22', C: '#1aa3d9', D: '#8e5bd0', E: '#c2185b' };
+  const COL = { A: '#2e8b3a', B: '#e67e22', C: '#1aa3d9', D: '#8e5bd0', E: '#c2185b', I: '#8e5bd0', S: '#c2185b' };
   const colOf = l => COL[(l || 'A')[0].toUpperCase()] || '#6b6450';
   let ST = null, SHEETS = null, report = '', boundKey = '', boundBars = 0;
   const mOf = t => { let i = 0; const m = S.ms; while (i < m.length - 2 && t >= m[i + 1] - 1e-6) i++; return i + 1 };
 
   function blockHTML(b) {
-    const R = Math.max(2, ...b.cells.map(c => c.mk || c.cnt ? 0 : c.g.length));
-    let n = 0, h = `<div class="zblk" style="--zc:${colOf(b.label)};--r:${R}"><span class="zlab">${b.label}</span>${b.note ? `<span class="znote">${b.note}</span>` : ''}`;
+    let n = 0, h = `<div class="zblk" style="--zc:${colOf(b.label)};--p:${b.pitch || 1}"><span class="zlab">${esc(b.label)}</span>`;
     b.lines.forEach(l => {
-      h += '<div class="zl">';
-      let g = false;
-      l.forEach(c => {
-        if (!g || c.gap > 0) { if (g) h += '</div>'; h += '<div class="zg">'; g = true }
+      h += `<div class="zlw"><div class="zl" style="width:${l.w}em;height:${l.h}em">`;
+      l.cells.forEach(c => {
         const cell = b.cells[n];
-        if (cell.mk || cell.cnt) h += `<span class="zc mk">${cell.g}</span>`;
-        else h += `<span class="zc" data-c="${n}">${[...c.g].map(d => `<b>${d}</b>`).join('')}</span>`;
+        if (cell.mk || cell.cnt) h += `<span class="zm" style="left:${c.xe}em;top:${c.ye}em;transform:translateX(-50%)">${esc(c.g)}</span>`;
+        else h += `<span class="zc" data-c="${n}" style="left:${c.xe}em;top:${c.ye}em">${[...c.g].map(d => `<b>${d}</b>`).join('')}</span>`;
+        c.marks.forEach(m => { h += `<span class="zs" style="left:${m.xe}em;top:${m.ye}em;font-size:${m.fe}em">${esc(m.t)}</span>` });
         n++;
       });
+      l.extras.forEach(x => { h += `<span class="zx ${x.k}" style="left:${x.xe}em;top:${x.ye}em;font-size:${x.fe}em">${esc(x.t)}</span>` });
       h += '</div></div>';
     });
     return h + '</div>';
@@ -313,136 +389,119 @@
     let e = ST.nm[Math.max(0, lo)];
     if (!e) return null;
     let pre = lo < 0 || !!e.pre;
-    // Blockwechsel: sobald der letzte Ton des Blocks hervorgehoben ist und kurz (ca. 0,4 s, höchstens 60 % bis zum
-    // nächsten Block) zu sehen war, gilt der nächste Block mit seiner ersten Zelle als „kommt als Nächstes“
-    if (!pre) {
-      const nt = ST.tiles[e.t + 1], cu = ST.tiles[e.t];
-      if (nt && lo >= cu.end - 1) {
-        const ls = mel[cu.end - 1].s, gap = mel[nt.start].s - ls;
+    // Zeilen- und Blockwechsel: sobald der letzte Ton einer Zeile hervorgehoben ist und kurz (ca. 0,4 s, höchstens 60 %
+    // bis zum nächsten Ton) zu sehen war, gilt die nächste Zeile mit ihrer ersten Zelle als „kommt als Nächstes“
+    if (!pre && lo + 1 < mel.length) {
+      const nn = ST.nm[lo + 1], lk = x => ST.tiles[x.t].b * 1000 + ST.blocks[ST.tiles[x.t].b].cells[x.c].li;
+      if (nn && (nn.t !== e.t || lk(nn) !== lk(e))) {
+        const ls = mel[lo].s, gap = mel[lo + 1].s - ls;
         const tp = typeof document !== 'undefined' && document.getElementById('tempo'), q = tp && +tp.value > 0 ? 60 / (+tp.value * (S.bq || 1)) : 0.6;
-        if (T >= ls + Math.min(0.4 / q, 0.6 * gap) - 1e-6) { e = ST.nm[nt.start]; pre = true }
+        if (T >= ls + Math.min(0.4 / q, 0.6 * gap) - 1e-6) { e = nn; pre = true }
       }
     }
     return { e, pre, nxt: pre ? null : ST.nm[Math.min(mel.length - 1, lo + 1)] };
   }
 
   // Eine Ansicht: host = Behälter (#score oder #lscore), live = Live-Notenzettel
-  function makeView(hostId, id, live) {
-    let el = null, shown = -1, curEl = null, nxEl = null, lastKey = '', barKey = -1;
-    const V = {};
-    const jmp = t => {
-      t = Math.max(0, t);
-      if (!live) { jump(t); return }
-      try { if (!S.run) LTAP = 1; jump(t); if (OWN.wait) { LTAP = 0; ownArm() } } catch (e) { jump(t) }
-    };
-    function dom() {
-      if (el) return el;
-      const host = document.getElementById(hostId);
-      if (!host) return null;
-      el = document.createElement('div');
-      el.id = id; el.className = 'zettel' + (live ? ' zlive' : '');
-      el.innerHTML = '<div class="zbar"></div><div class="zbody"></div>';
-      const ref = live && document.getElementById('lcur');
-      if (ref) host.insertBefore(el, ref); else host.appendChild(el);
-      el.addEventListener('click', e => {
-        e.stopPropagation();
-        const c = e.target.closest('.zc[data-c]'), ch = e.target.closest('.zchip');
-        if (ch && ST) jmp(S.mel[ST.tiles[+ch.dataset.t].start].s);
-        else if (c && ST && shown >= 0) { const f = ST.first[shown][+c.dataset.c]; if (f !== undefined) jmp(S.mel[f].s) }
-      });
-      if (live) ['pointerdown', 'pointermove', 'pointerup', 'pointercancel'].forEach(n => el.addEventListener(n, e => e.stopPropagation()));
-      return el;
-    }
-    function bar() {
-      el.querySelector('.zbar').innerHTML = ST.tiles.map((t, i) => {
-        const l = ST.blocks[t.b].label;
-        return `<span class="zchip" data-t="${i}" style="--zc:${colOf(l)}">${l}</span>`;
-      }).join('') + '<span class="zinfo"></span>';
-      barKey = boundBars; shown = -1;
-    }
-    function showTile(ti) {
-      shown = ti;
-      const t = ST.tiles[ti], b = ST.blocks[t.b];
-      el.querySelector('.zbody').innerHTML = b.html || (b.html = blockHTML(b));
-      (live ? el : document.getElementById('score')).scrollTop = 0;
-      el.querySelectorAll('.zchip').forEach(c => c.classList.toggle('on', +c.dataset.t === ti));
-      el.querySelector('.zinfo').textContent = 'Takt ' + mOf(S.mel[t.start].s) + '–' + mOf(S.mel[t.end - 1].s) + (t.occ > 1 ? ' · ' + t.occ + '. Mal' : '');
-      curEl = nxEl = null; lastKey = '';
-    }
-    V.prepare = function () { if (!dom()) return false; if (barKey !== boundBars) bar(); return true };
-    V.reset = function () { shown = -1; lastKey = ''; barKey = -1; curEl = nxEl = null };
-    V.sync = function (T) {
-      if (!ST || !V.prepare()) return;
-      const L = locate(T);
-      if (!L) return;
-      const { e, pre, nxt } = L, mel = S.mel;
-      if (e.t !== shown) showTile(e.t);
-      const key = e.c + '/' + (pre ? 'p' : '') + '/' + (nxt && nxt.t === e.t ? nxt.c : -1);
-      if (key === lastKey) return;
-      lastKey = key;
-      const body = el.querySelector('.zbody'), q = c => body.querySelector('.zc[data-c="' + c + '"]');
-      curEl && curEl.classList.remove('cur'); nxEl && nxEl.classList.remove('nx');
-      if (!pre) { curEl = q(e.c); curEl && curEl.classList.add('cur') } else curEl = null;
-      if (pre) { nxEl = q(e.c); nxEl && nxEl.classList.add('nx') }
-      else if (nxt && nxt.t === e.t && nxt.c !== e.c) { nxEl = q(nxt.c); nxEl && nxEl.classList.add('nx') }
-      else nxEl = null;
-      const c = curEl || nxEl, sc = live ? el : document.getElementById('score');
-      if (c) {
-        let off = c.offsetTop, p = c.offsetParent;
-        while (p && p !== sc) { off += p.offsetTop; p = p.offsetParent }
-        if (off < sc.scrollTop + 8 || off + c.offsetHeight > sc.scrollTop + sc.clientHeight - 8)
-          sc.scrollTo({ top: Math.max(0, off - sc.clientHeight * 0.35), behavior: 'smooth' });
-      }
-    };
-    return V;
-  }
-
-
-  const clp = (v, a, b) => Math.max(a, Math.min(b, v));
-  // „Ganzer Zettel“: alle Blöcke in Papierreihenfolge untereinander, jede Zeile bleibt eine Zeile.
-  // Der Cursor bleibt (so weit möglich) bei ca. 30 % der Breite, die Zeile läuft von rechts nach links durch;
-  // bei neuer Zeile / neuem Block fährt die Ansicht nach unten (oder beim zweiten B wieder hoch).
   function makeFull(hostId, id, live) {
-    let el = null, vp = null, cont = null, lastKey = '', first = true, curEl = null, nxEl = null, actEl = null;
-    let cur = 0, tx = 0, ty = 0, built = -1, barKey = -1, dragged = false;
+    let el = null, vp = null, cont = null, lastKey = '', first = true, curEl = null, nxEl = null, actEl = null, lineEl = null;
+    let cur = 0, ty = 0, barKey = -1, dragged = false, pend = null, lpPaint = '';
     const V = {};
+    const $$ = i => document.getElementById(i);
     const jmp = t => {
       t = Math.max(0, t);
       if (!live) { jump(t); return }
       try { if (!S.run) LTAP = 1; jump(t); if (OWN.wait) { LTAP = 0; ownArm() } } catch (e) { jump(t) }
     };
-    const apply = () => { cont.style.transform = 'translate3d(' + (-tx) + 'px,' + (-ty) + 'px,0)' };
-    const maxX = () => Math.max(0, cont.offsetWidth - vp.clientWidth), maxY = () => Math.max(0, cont.offsetHeight - vp.clientHeight);
+    const apply = () => { cont.style.transform = 'translate3d(0,' + (-ty) + 'px,0)' };
+    const maxY = () => Math.max(0, cont.offsetHeight - vp.clientHeight);
+    // Beim mehrfach gespielten Block (z. B. B) den Durchgang nehmen, der dem Bezugspunkt am nächsten liegt
+    const pickTile = (b, ci, ref, fwd) => {
+      const c = ST.tiles.map((t, k) => k).filter(k => ST.tiles[k].b === b && ST.first[k][ci] !== undefined);
+      c.sort((p, q) => (fwd ? (p < ref) - (q < ref) : 0) || Math.abs(p - ref) - Math.abs(q - ref) || q - p);
+      return c.length ? c[0] : -1;
+    };
+    /* --- Loop (Takte der App): Langdruck = Start, Tippen = Ende --- */
+    const loopOn = () => { const lp = $$('lp'); return !!(lp && lp.checked) };
+    const fire = (n, v) => { const e = $$(n); if (!e) return; if (v !== undefined) { if (e.type === 'checkbox') e.checked = v; else e.value = v } ['input', 'change'].forEach(t => e.dispatchEvent(new Event(t, { bubbles: true }))) };
+    function setLoop(a, b) {
+      fire('la', a); fire('lb', b); fire('lp', true);
+      if (!S.run) jmp(S.ms[a - 1] || 0);
+    }
+    function clearLoop() { pend = null; if (loopOn()) fire('lp', false); lpPaint = ''; V.paint() }
+    V.paint = function () {
+      if (!ST || !cont) return;
+      const on = loopOn(), la = on ? +$$('la').value : 0, lb = on ? +$$('lb').value : 0;
+      const k = (on ? 1 : 0) + '|' + la + '|' + lb + '|' + (pend ? pend.f : -1) + '|' + barKey;
+      if (k === lpPaint) return;
+      lpPaint = k;
+      const set = new Set();
+      if (on) for (let i = 0; i < S.mel.length; i++) {
+        const m = ST.meas[i], x = ST.nm[i];
+        if (x && m >= la && m <= lb) set.add(ST.tiles[x.t].b + ':' + x.c);
+      }
+      [...cont.children].forEach((bw, bi) => bw.querySelectorAll('.zc').forEach(c => {
+        c.classList.toggle('lp', set.has(bi + ':' + c.dataset.c));
+        c.classList.toggle('ls', !!pend && pend.b === bi && pend.c === +c.dataset.c);
+      }));
+      const lc = el.querySelector('.zloop');
+      lc.hidden = !(on || pend);
+      lc.textContent = pend ? 'Loop: Ende antippen ✕' : 'Loop Takt ' + la + (lb !== la ? '–' + lb : '') + ' ✕';
+    };
     function dom() {
       if (el) return el;
-      const host = document.getElementById(hostId);
+      const host = $$(hostId);
       if (!host) return null;
       el = document.createElement('div');
-      el.id = id; el.className = 'zfv' + (live ? ' zlive2' : '');
+      el.id = id; el.className = 'zfv';
       el.innerHTML = '<div class="zbar"></div><div class="zvp"><div class="zcont"></div></div>';
       vp = el.querySelector('.zvp'); cont = el.querySelector('.zcont');
-      const ref = live && document.getElementById('lcur');
+      const ref = live && $$('lcur');
       if (ref) host.insertBefore(el, ref); else host.appendChild(el);
       el.addEventListener('click', e => {
         e.stopPropagation();
         if (dragged) { dragged = false; return }
-        const c = e.target.closest('.zc[data-c]'), ch = e.target.closest('.zchip');
+        const c = e.target.closest('.zc[data-c]'), ch = e.target.closest('.zchip'), lc = e.target.closest('.zloop');
+        if (lc) { clearLoop(); return }
         if (ch && ST) { jmp(S.mel[ST.tiles[+ch.dataset.t].start].s); return }
         if (!c || !ST) return;
         const b = +c.closest('.zbw').dataset.b, ci = +c.dataset.c;
-        // beim mehrfach gespielten Block (z. B. B) den Durchgang nehmen, der dem aktuellen am nächsten liegt
-        const cand = ST.tiles.map((t, k) => k).filter(k => ST.tiles[k].b === b && ST.first[k][ci] !== undefined).sort((p, q) => Math.abs(p - cur) - Math.abs(q - cur) || q - p);
-        if (cand.length) jmp(S.mel[ST.first[cand[0]][ci]].s);
+        if (pend) {              // Loop-Ende gewählt
+          const k = pickTile(b, ci, pend.k, true);
+          if (k < 0) return;
+          const m2 = ST.meas[ST.first[k][ci]];
+          setLoop(Math.min(pend.m, m2), Math.max(pend.m, m2));
+          pend = null; lpPaint = ''; V.paint();
+          return;
+        }
+        const k = pickTile(b, ci, cur);
+        if (k >= 0) jmp(S.mel[ST.first[k][ci]].s);
       });
-      let d = null;
-      vp.addEventListener('pointerdown', e => { if (!S.run) d = { x: e.clientX, y: e.clientY, tx, ty, m: 0 } });
+      let d = null, lt = null;
+      vp.addEventListener('pointerdown', e => {
+        dragged = false;
+        const c = e.target.closest('.zc[data-c]');
+        clearTimeout(lt);
+        if (c) lt = setTimeout(() => {         // Langdruck: Loop-Start setzen
+          lt = null;
+          const b = +c.closest('.zbw').dataset.b, ci = +c.dataset.c, k = pickTile(b, ci, cur);
+          if (k < 0) return;
+          if (loopOn()) fire('lp', false);
+          const f = ST.first[k][ci];
+          pend = { k, b, c: ci, f, m: ST.meas[f] };
+          dragged = true; d = null;
+          try { navigator.vibrate && navigator.vibrate(30) } catch (e) { }
+          lpPaint = ''; V.paint();
+        }, 520);
+        if (!S.run) d = { x: e.clientX, y: e.clientY, ty, m: 0 };
+      });
       vp.addEventListener('pointermove', e => {
         if (!d) return;
-        const dx = e.clientX - d.x, dy = e.clientY - d.y;
-        if (!d.m && Math.hypot(dx, dy) > 8) { d.m = 1; cont.style.transition = 'none' }
-        if (d.m) { tx = clp(d.tx - dx, 0, maxX()); ty = clp(d.ty - dy, 0, maxY()); apply() }
+        const dy = e.clientY - d.y;
+        if (!d.m && Math.hypot(e.clientX - d.x, dy) > 8) { d.m = 1; clearTimeout(lt); cont.style.transition = 'none' }
+        if (d.m) { ty = clp(d.ty - dy, 0, maxY()); apply() }
       });
-      const end = () => { if (d && d.m) { dragged = true; cont.style.transition = ''; setTimeout(() => { dragged = false }, 60) } d = null };
+      const end = () => { clearTimeout(lt); if (d && d.m) { dragged = true; cont.style.transition = ''; setTimeout(() => { dragged = false }, 60) } d = null };
       vp.addEventListener('pointerup', end); vp.addEventListener('pointercancel', end);
       if (live) ['pointerdown', 'pointermove', 'pointerup', 'pointercancel'].forEach(n => el.addEventListener(n, e => e.stopPropagation()));
       return el;
@@ -452,17 +511,18 @@
       if (barKey !== boundBars) {
         el.querySelector('.zbar').innerHTML = ST.tiles.map((t, i) => {
           const l = ST.blocks[t.b].label;
-          return `<span class="zchip" data-t="${i}" style="--zc:${colOf(l)}">${l}</span>`;
-        }).join('') + '<span class="zinfo"></span>';
+          return `<span class="zchip" data-t="${i}" style="--zc:${colOf(l)}">${esc(l) || '•'}</span>`;
+        }).join('') + '<span class="zloop" hidden></span><span class="zinfo"></span>';
         cont.innerHTML = ST.blocks.map((b, i) => `<div class="zbw" data-b="${i}">${b.html || (b.html = blockHTML(b))}</div>`).join('');
-        barKey = boundBars; curEl = nxEl = actEl = null; lastKey = ''; first = true; tx = ty = 0; apply();
+        barKey = boundBars; curEl = nxEl = actEl = lineEl = null; lastKey = ''; first = true; ty = 0; pend = null; lpPaint = ''; apply();
       }
       return true;
     };
-    V.reset = function () { lastKey = ''; first = true; barKey = -1; curEl = nxEl = actEl = null };
+    V.reset = function () { lastKey = ''; first = true; barKey = -1; curEl = nxEl = actEl = lineEl = null; pend = null; lpPaint = '' };
     V.touch = function () { lastKey = '' };
     V.sync = function (T) {
       if (!ST || !V.prepare()) return;
+      V.paint();
       const L = locate(T);
       if (!L) return;
       const { e, pre, nxt } = L;
@@ -476,25 +536,29 @@
       nxEl && nxEl.classList.add('nx');
       if (actEl !== bw) { actEl && actEl.classList.remove('act'); bw.classList.add('act'); actEl = bw }
       el.querySelectorAll('.zchip').forEach(c => c.classList.toggle('on', +c.dataset.t === e.t));
-      el.querySelector('.zinfo').textContent = 'Takt ' + mOf(S.mel[t.start].s) + '–' + mOf(S.mel[t.end - 1].s) + (t.occ > 1 ? ' · ' + t.occ + '. Mal' : '');
+      el.querySelector('.zinfo').textContent = 'Takt ' + ST.meas[t.start] + '–' + ST.meas[t.end - 1] + (t.occ > 1 ? ' · ' + t.occ + '. Mal' : '');
       const c = curEl || nxEl, vw = vp.clientWidth, vh = vp.clientHeight;
       if (!c || !vw || !vh) return;            // noch nicht sichtbar: im nächsten Bild erneut versuchen
       lastKey = key; cur = e.t;
-      const line = c.closest('.zl'), blk = c.closest('.zblk');
-      const pos = n => { let x = 0, y = 0; while (n && n !== cont) { x += n.offsetLeft; y += n.offsetTop; n = n.offsetParent } return { x, y } };
-      const pc = pos(c), pl = pos(line), pb = pos(blk);
-      tx = clp(pc.x + c.offsetWidth / 2 - vw * 0.3, 0, Math.max(0, pb.x + blk.offsetWidth + 8 - vw));
-      ty = clp(pl.y - vh * 0.2, 0, maxY());
-      if (first) { cont.style.transition = 'none'; apply(); void cont.offsetWidth; cont.style.transition = ''; first = false } else apply();
+      cont.style.setProperty('--vw', vw + 'px');
+      const lw = c.closest('.zlw'), line = c.closest('.zl'), W = lw.clientWidth;
+      // Jede Zeile läuft für sich: die aktive Zeile folgt dem Cursor (bei ca. 30 % der Breite), alle anderen stehen
+      // an ihrem Anfang – so sieht man den Anfang der nächsten Zeile schon, bevor man dort ankommt
+      const x = clp(c.offsetLeft - W * 0.3, 0, Math.max(0, line.offsetWidth - W));
+      if (lineEl && lineEl !== line) lineEl.style.transform = '';
+      lineEl = line;
+      if (first) line.style.transition = 'none';
+      line.style.transform = 'translateX(' + (-x) + 'px)';
+      const pos = n => { let y = 0; while (n && n !== cont) { y += n.offsetTop; n = n.offsetParent } return y };
+      ty = clp(pos(lw) - vh * 0.2, 0, maxY());
+      if (first) { cont.style.transition = 'none'; apply(); void cont.offsetWidth; cont.style.transition = ''; line.style.transition = ''; first = false } else apply();
     };
     return V;
   }
 
-  const VN = typeof document !== 'undefined' ? makeView('score', 'zettel', false) : null;
-  const VL = typeof document !== 'undefined' ? makeView('lscore', 'lzettel', true) : null;
-  const VNF = typeof document !== 'undefined' ? makeFull('score', 'zfull', false) : null;
-  const VLF = typeof document !== 'undefined' ? makeFull('lscore', 'lzfull', true) : null;
-  if (typeof window !== 'undefined') window.addEventListener('resize', () => { VNF && VNF.touch(); VLF && VLF.touch() });
+  const VN = typeof document !== 'undefined' ? makeFull('score', 'zfull', false) : null;
+  const VL = typeof document !== 'undefined' ? makeFull('lscore', 'lzfull', true) : null;
+  if (typeof window !== 'undefined') window.addEventListener('resize', () => { VN && VN.touch(); VL && VL.touch() });
 
   function pick(name) {
     if (!SHEETS || !SHEETS.length) return null;
@@ -520,13 +584,15 @@
       if (key !== boundKey) {
         boundKey = key;
         ST = bind(G, sheet);
+        ST.meas = S.mel.map(n => mOf(n.s));
         boundBars++;
-        const lab = ST.tiles.map(t => ST.blocks[t.b].label).join(' ');
+        const lab = ST.tiles.map(t => ST.blocks[t.b].label || '•').join(' ');
         const bad = ST.tiles.reduce((a, t) => a + t.bad.length, 0);
+        const un = ST.unplayed.map(i => ST.blocks[i].label || '•').join(' ');
         report = ST.coverage >= 0.5
-          ? 'Zettel erkannt: ' + lab + ' · ' + Math.round(ST.coverage * 100) + ' % der Noten' + (bad ? ' · ' + bad + ' Abweichung' + (bad > 1 ? 'en' : '') + ' (Zahlen weichen von der MXL ab)' : '')
+          ? 'Zettel erkannt: ' + lab + ' · ' + Math.round(ST.coverage * 100) + ' % der Noten' + (bad ? ' · ' + bad + ' Abweichung' + (bad > 1 ? 'en' : '') + ' (Zahlen weichen von der MXL ab)' : '') + (un ? ' · nur angezeigt (kein Cursor): ' + un : '')
           : 'Zettel passt nicht zu diesem Lied (' + Math.round(ST.coverage * 100) + ' % erkannt).';
-        if (ST.coverage >= 0.5 && bad) console.warn('Zettel-Abweichungen (Takt):', ST.tiles.flatMap(t => t.bad.map(i => mOf(S.mel[i].s))));
+        if (ST.coverage >= 0.5 && bad) console.warn('Zettel-Abweichungen (Takt):', ST.tiles.flatMap(t => t.bad.map(i => ST.meas[i])));
       }
       hint();
       memoRes = !!ST && ST.coverage >= 0.5;
@@ -536,43 +602,41 @@
 
   /* normale Spielansicht */
   API.show = function () {
-    const sc0 = document.getElementById('score');
-    sc0.classList.add('zt'); sc0.classList.toggle('zf', !!P.zfull);
-    VNF.reset();
+    document.getElementById('score').classList.add('zt');
     const tc = document.getElementById('tcur'); if (tc) tc.style.display = 'none';
     API.live = true;
     VN.reset();
     API.sync(typeof DT === 'function' ? DT() : S.t);
   };
-  API.hide = function () { API.live = false; const sc = document.getElementById('score'); sc && sc.classList.remove('zt', 'zf') };
-  API.sync = function (T) { if (API.live) (P.zfull ? VNF : VN).sync(T) };
+  API.hide = function () { API.live = false; const sc = document.getElementById('score'); sc && sc.classList.remove('zt') };
+  API.sync = function (T) { if (API.live) VN.sync(T) };
 
   /* Live-Notenzettel: wird in jedem Bild aufgerufen, true = Zettel ist aktiv (Zahlenleiste ruht) */
-  let liveOn = false, liveFull = false, zoomSet = null;
+  let liveOn = false, zoomSet = null;
   API.liveFrame = function (T) {
-    const on = API.use(), full = !!P.zfull, host = document.getElementById('lscore');
-    if (on !== liveOn || full !== liveFull) {
-      liveOn = on; liveFull = full;
+    const on = API.use(), host = document.getElementById('lscore');
+    if (on !== liveOn) {
+      liveOn = on;
       host.classList.toggle('lz', on);
-      host.classList.toggle('lf', on && full);
-      if (on) { VL.reset(); VLF.reset() }
+      if (on) VL.reset();
       else if (typeof LG !== 'undefined' && LG) LG.dirty = 1;
     }
     if (!on) return false;
     const zs = P.lz || 1;
-    if (zs !== zoomSet) { zoomSet = zs; ['lzettel', 'lzfull'].forEach(i => { const e = document.getElementById(i); e && e.style.setProperty('--zs', zs) }) }
-    (full ? VLF : VL).sync(T);
+    if (zs !== zoomSet) { zoomSet = zs; const e = document.getElementById('lzfull'); e && e.style.setProperty('--zs', zs) }
+    VL.sync(T);
     return true;
   };
 
   API.reset = function () {
     SHEETS = null; ST = null; boundKey = ''; memoMel = null; report = ''; liveOn = false;
-    API.hide(); VN.reset(); VL.reset(); VNF.reset(); VLF.reset(); hint();
-    const lh = document.getElementById('lscore'); lh && lh.classList.remove('lz', 'lf');
-    ['zsw', 'zfw', 'lzt'].forEach(i => { const e = document.getElementById(i); if (e) e.hidden = true });
+    API.hide(); VN.reset(); VL.reset(); hint();
+    const lh = document.getElementById('lscore'); lh && lh.classList.remove('lz');
+    ['zsw', 'lzt'].forEach(i => { const e = document.getElementById(i); if (e) e.hidden = true });
   };
   API.ok = () => !!SHEETS && SHEETS.length > 0;
   API.setSheets = s => { SHEETS = s };
+  API.blockHTML = blockHTML;
 
   async function readPdf(buf) {
     const m = await import(new URL('lib/pdf.min.js', document.baseURI).href);
@@ -596,7 +660,7 @@
         if (/html/i.test(r.headers.get('content-type') || '')) continue;
         SHEETS = parseSheets(await readPdf(await r.arrayBuffer()));
         if (SHEETS.length) {
-          ['zsw', 'zfw', 'lzt'].forEach(i => { const e = document.getElementById(i); if (e) e.hidden = false });
+          ['zsw', 'lzt'].forEach(i => { const e = document.getElementById(i); if (e) e.hidden = false });
           syncToggles();
           return true;
         }
@@ -607,32 +671,22 @@
   };
 
   function syncToggles() {
-    const zt = document.getElementById('zet'), zf = document.getElementById('zfc'), lz = document.getElementById('lzt');
+    const zt = document.getElementById('zet'), lz = document.getElementById('lzt');
     if (zt) zt.checked = P.zet !== false;
-    if (zf) zf.checked = !!P.zfull;
     if (lz) {
       lz.classList.toggle('off', P.zet === false);
-      lz.textContent = P.zet !== false && P.zfull ? '📜' : '📄';
-      lz.title = P.zet === false ? 'Zahlenleiste' : P.zfull ? 'Ganzer Zettel' : 'Zettel blockweise';
+      lz.title = P.zet === false ? 'Zettel einblenden' : 'Zahlenleiste statt Zettel';
     }
   }
-  function refresh() {
-    syncToggles();
+  function setZet(v) {
+    P.zet = v; save(); syncToggles();
     if (typeof LIVE !== 'undefined' && LIVE) { if (typeof LG !== 'undefined' && LG) LG.dirty = 1 }
     else if (S.parts.length) applyVis();
   }
-  function setZet(v) { P.zet = v; save(); refresh() }
   if (typeof document !== 'undefined') {
-    const zt = document.getElementById('zet'), zf = document.getElementById('zfc'), lz = document.getElementById('lzt');
+    const zt = document.getElementById('zet'), lz = document.getElementById('lzt');
     if (zt) zt.onchange = () => setZet(zt.checked);
-    if (zf) zf.onchange = () => { P.zfull = zf.checked; save(); refresh() };
-    // Live-Taste: blockweise -> ganzer Zettel -> Zahlenleiste -> …
-    if (lz) lz.onclick = () => {
-      if (P.zet === false) { P.zet = true; P.zfull = false }
-      else if (!P.zfull) P.zfull = true;
-      else { P.zet = false; P.zfull = false }
-      save(); refresh();
-    };
+    if (lz) lz.onclick = () => setZet(P.zet === false);
     syncToggles();
   }
 

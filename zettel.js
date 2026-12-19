@@ -17,7 +17,7 @@
   /* ---------- 0. Farben: Seite rendern und die Farbe jedes Zeichens aus dem Bild lesen ---------- */
   // imgs[Seite] = { data, width, height, vp }  (vp = pdf.js-Viewport).  Ergebnis: '' = schwarz/Standard, sonst "rgb(r,g,b)"
   function makeSampler(imgs) {
-    return function (pg, x, y, s, w) {
+    const f = function (pg, x, y, s, w) {
       const im = imgs[pg];
       if (!im) return '';
       const a = im.vp.convertToViewportPoint(x - w / 2, y + 0.78 * s), b = im.vp.convertToViewportPoint(x + w / 2, y + 0.05 * s);
@@ -36,6 +36,62 @@
       r /= n; g /= n; bl /= n;
       return Math.max(r, g, bl) - Math.min(r, g, bl) < 45 ? '' : 'rgb(' + Math.round(r) + ',' + Math.round(g) + ',' + Math.round(bl) + ')';
     };
+    f.bar = (pg, xa, xb, yHi, yLo) => barColor(imgs, pg, xa, xb, yHi, yLo);
+    // Strich unter einem Zeichen (Grundlinie y, Breite w): {d, t, col} in pt unter der Grundlinie, oder null
+    f.ul = function (pg, x, y, s, w) {
+      const im = imgs[pg];
+      if (!im || !(w > 0)) return null;
+      const sc = im.vp.scale || 2, cx = [x - 0.42 * w, x + 0.42 * w];
+      const a = im.vp.convertToViewportPoint(cx[0], y), b = im.vp.convertToViewportPoint(cx[1], y);
+      const xa = Math.max(0, Math.floor(Math.min(a[0], b[0]))), xb = Math.min(im.width - 1, Math.ceil(Math.max(a[0], b[0])));
+      const yb = a[1], rows = [];
+      const r0 = Math.ceil(yb + 0.05 * s * sc), r1 = Math.floor(yb + 0.32 * s * sc);
+      for (let yy = r0; yy <= r1 && yy < im.height; yy++) {
+        let n = 0;
+        for (let xx = xa; xx <= xb; xx++) { const i = (yy * im.width + xx) * 4; if (0.299 * im.data[i] + 0.587 * im.data[i + 1] + 0.114 * im.data[i + 2] < 200) n++ }
+        rows.push(n >= 0.7 * (xb - xa + 1));
+      }
+      const k = rows.indexOf(true);
+      if (k < 0) return null;
+      let e = k; while (e + 1 < rows.length && rows[e + 1]) e++;
+      // Länge des Strichs unter der Ziffer messen: ein Strich ist kurz (eine Zelle, ggf. ein paar Zellen nebeneinander).
+      // Eine lange durchgehende Linie (z. B. der Rahmen eines Blocks) ist kein Strich.
+      const rowY = r0 + k + ((e - k) >> 1), xc = Math.round((a[0] + b[0]) / 2), lim = Math.ceil(7 * w * sc);
+      const ink = xx => { const i = (rowY * im.width + xx) * 4; return 0.299 * im.data[i] + 0.587 * im.data[i + 1] + 0.114 * im.data[i + 2] < 200 };
+      let xl = xc, xr = xc;
+      while (xl > 0 && ink(xl - 1) && xc - xl < lim) xl--;
+      while (xr < im.width - 1 && ink(xr + 1) && xr - xc < lim) xr++;
+      if (xc - xl >= lim || xr - xc >= lim) return null;
+      const len = (xr - xl + 1) / sc;
+      let r = 0, g = 0, bl = 0, c = 0;
+      for (let yy = r0 + k; yy <= r0 + e; yy++) for (let xx = xa; xx <= xb; xx++) {
+        const i = (yy * im.width + xx) * 4;
+        if (0.299 * im.data[i] + 0.587 * im.data[i + 1] + 0.114 * im.data[i + 2] < 200) { r += im.data[i]; g += im.data[i + 1]; bl += im.data[i + 2]; c++ }
+      }
+      r /= c; g /= c; bl /= c;
+      return { d: (r0 + k - yb) / sc, t: (e - k + 1) / sc, len, col: Math.max(r, g, bl) - Math.min(r, g, bl) < 45 ? '' : 'rgb(' + Math.round(r) + ',' + Math.round(g) + ',' + Math.round(bl) + ')' };
+    };
+    return f;
+  }
+  // Farbe des Rahmenbalkens links neben einem Block (Bereich in PDF-Koordinaten). '' = nichts gefunden, '#333' = schwarz/grau
+  function barColor(imgs, pg, xa, xb, yHi, yLo) {
+    const im = imgs[pg];
+    if (!im || xb <= xa) return '';
+    const a = im.vp.convertToViewportPoint(xa, yHi), b = im.vp.convertToViewportPoint(xb, yLo);
+    const x0 = Math.max(0, Math.floor(Math.min(a[0], b[0]))), x1 = Math.min(im.width - 1, Math.ceil(Math.max(a[0], b[0])));
+    const y0 = Math.max(0, Math.floor(Math.min(a[1], b[1]))), y1 = Math.min(im.height - 1, Math.ceil(Math.max(a[1], b[1])));
+    const px = [];
+    for (let yy = y0; yy <= y1; yy++) for (let xx = x0; xx <= x1; xx++) {
+      const i = (yy * im.width + xx) * 4, r = im.data[i], g = im.data[i + 1], bl = im.data[i + 2], l = 0.299 * r + 0.587 * g + 0.114 * bl;
+      if (l < 200) px.push([l, r, g, bl]);
+    }
+    if (px.length < 6) return '';
+    px.sort((p, q) => p[0] - q[0]);
+    const n = Math.max(3, Math.ceil(px.length * 0.4));
+    let r = 0, g = 0, bl = 0;
+    for (let k = 0; k < n; k++) { r += px[k][1]; g += px[k][2]; bl += px[k][3] }
+    r /= n; g /= n; bl /= n;
+    return Math.max(r, g, bl) - Math.min(r, g, bl) < 45 ? '#333' : 'rgb(' + Math.round(r) + ',' + Math.round(g) + ',' + Math.round(bl) + ')';
   }
   // Rot = nur Bariton ('r'), Blau = nur Sopran ('b') – nur wenn ein Zettel für mehrere Stimmen gilt
   function colCls(c) {
@@ -60,7 +116,7 @@
       for (const c of s) {
         const w = c === ' ' || c === '.' ? 1 : 2;
         if (c !== ' ') {
-          const cx = it.x + (cum + w / 2) * k, o = { t: c === '×' ? 'x' : c.toLowerCase(), x: cx, y: it.y, s: it.s, w: w * k, col: '' };
+          const cx = it.x + (cum + w / 2) * k, o = { t: c === '×' ? 'x' : c.toLowerCase(), x: cx, y: it.y, s: it.s, w: w * k, col: '', pg: it.pg, off: (it.y0 || 0) - it.y };
           if (smp && c !== '.') o.col = smp(it.pg, cx, it.y0, it.s, w * k);
           out.push(o);
         }
@@ -85,7 +141,7 @@
         if (!d) break;
         used.add(d); txt += d.str.trim(); end = d.x + d.w;
       }
-      labs.push({ y: it.y, t: txt });
+      labs.push({ y: it.y, t: txt, lx: end });
     }
     labs.sort((a, b) => b.y - a.y);
     if (!labs.length) labs.push({ y: Infinity, t: '' });
@@ -140,7 +196,7 @@
       if (l) {
         let bc = null, bd = Infinity;
         for (const c of l.cells) { const d = Math.abs(c.x - xc); if (d < bd) { bd = d; bc = c } }
-        if (bc && bd <= 0.6 * l.cw) { bc.marks.push({ t: it.str.trim(), x: xc, y: it.y, s: it.s, col: it.col || '' }); return }
+        if (bc && bd <= 0.6 * l.cw) { bc.marks.push({ t: it.str.trim(), x: xc, y: it.y, s: it.s, col: it.col || '', ul: !!(smp && smp.ul && it.pg !== undefined && smp.ul(it.pg, xc, it.y0, it.s, it.w)) }); return }
       }
       const n = nearest(it.y);
       if (n && near(it.y, n) <= 1.6 * s0) n.ex.push({ k: kind, t: it.str.trim(), x: it.x, y: it.y, s: it.s, w: it.w, col: it.col || '' });
@@ -150,7 +206,7 @@
       const l = nearest(c.y);
       if (l && near(c.y, l) <= 1.6 * s0) l.ex.push({ k: 'dt', t: '.', x: c.x - c.w / 2, y: c.y, s: c.s, w: c.w, col: '' });
     }
-    for (const c of small) attach({ str: c.t, x: c.x - 0.28 * c.s, y: c.y, s: c.s, w: 0.56 * c.s, col: c.col }, 'mk');
+    for (const c of small) attach({ str: c.t, x: c.x - 0.28 * c.s, y: c.y, s: c.s, w: 0.56 * c.s, col: c.col, pg: c.pg, y0: c.y + (c.off || 0) }, 'mk');
     for (const d of dots) {
       const l = nearest(d.y);
       if (l && near(d.y, l) <= 0.4 * s0) l.ex.push({ k: 'ps', t: d.str.trim(), x: d.x, y: d.y, s: d.s, w: d.w, col: smp ? smp(d.pg, d.x + d.w / 2, d.y0, d.s, d.w) : '' });   // Pause (… / .. / .)
@@ -163,7 +219,7 @@
     // Koordinaten in em (Ziffernhöhe = 1 em) umrechnen
     let X0 = Infinity;
     for (const l of lines) { l.cells.forEach(c => { X0 = Math.min(X0, c.x - 0.3 * s0) }); l.ex.forEach(e => { X0 = Math.min(X0, e.x) }) }
-    const blocks = labs.map(b => ({ label: b.t, y: b.y, lines: [], pitch }));
+    const blocks = labs.map(b => ({ label: b.t, y: b.y, lx: b.lx || 0, lines: [], pitch, frame: '' }));
     const em = v => Math.round(v * 1000) / 1000;
     for (const l of lines) {
       let b = null, bd = Infinity;
@@ -173,13 +229,27 @@
       l.ex.forEach(e => { Yt = Math.max(Yt, e.y) });
       let w = 0, h = 0;
       const cells = l.cells.map((c, i) => {
+        // Jede Ziffer bekommt ihre eigene Höhe (Grundlinie wie im Original), damit nichts verrutscht
+        const ds = c.c.map(q => { const f = q.s / s0; return { t: q.t, T: (Yt - q.y) / s0 + 0.8 - 0.8 * f, f } });
+        const Tmin = Math.min(...ds.map(d => d.T));
+        let Hh = Math.max(...ds.map(d => d.T + d.f)) - Tmin;
+        // Strich unter dem untersten Zeichen (z. B. „Ton länger halten“) – nur Anzeige, zählt nicht als Griff
+        const q = c.c[c.c.length - 1], lastD = ds[ds.length - 1];
+        const u = smp && smp.ul && /[0-9]/.test(q.t) ? smp.ul(q.pg, q.x, q.y + (q.off || 0), q.s, q.w) : null;
+        let ul = null;
+        if (u) {
+          const top = lastD.T - Tmin + 0.8 * lastD.f + u.d / s0, t = Math.max(0.06, u.t / s0);
+          ul = { y: em(top), t: em(t), w: em(Math.min(u.len, 1.6 * q.w) / s0), col: u.col };
+          Hh = Math.max(Hh, top + t);
+        }
         const o = {
           g: c.g, rel: i ? Math.round((c.x - l.cells[i - 1].x) / l.cw * 100) / 100 : 1,
-          xe: em((c.x - X0) / s0), ye: em((Yt - c.y) / s0 - (pitch - 1) / 2), n: c.g.length, marks: [], col: c.col || '', cls: colCls(c.col)
+          xe: em((c.x - X0) / s0), ye: em(Tmin), hh: em(Hh), n: c.g.length, marks: [], col: c.col || '', cls: colCls(c.col),
+          ds: ds.map(d => ({ t: d.t, y: em((d.T - Tmin) / d.f), f: em(d.f) })), ul
         };
-        w = Math.max(w, o.xe + 0.7); h = Math.max(h, o.ye + o.n * pitch);
+        w = Math.max(w, o.xe + 0.7); h = Math.max(h, o.ye + o.hh);
         for (const m of c.marks) {
-          const f = m.s / s0, mm = { t: m.t, xe: em((m.x - X0) / s0), ye: em((Yt - m.y) / s0 + 0.8 - 0.8 * f), fe: em(f), col: m.col || '' };
+          const f = m.s / s0, mm = { t: m.t, xe: em((m.x - X0) / s0), ye: em((Yt - m.y) / s0 + 0.8 - 0.8 * f), fe: em(f), col: m.col || '', ul: !!m.ul };
           o.marks.push(mm); h = Math.max(h, mm.ye + f);
         }
         return o;
@@ -190,8 +260,16 @@
         return o;
       });
       b.lines.push({ cells, extras, w: em(w + 0.3), h: em(h + 0.15) });
+      const o0 = l.ch[0].off || 0;
+      b._hi = Math.max(b._hi === undefined ? -Infinity : b._hi, Yt + o0); b._lo = Math.min(b._lo === undefined ? Infinity : b._lo, l.yBot + o0);
+      b._pg = l.ch[0].pg; b._XL = Math.min(b._XL === undefined ? Infinity : b._XL, ...l.cells.map(c => c.x - 0.3 * s0));
     }
     const out = blocks.filter(b => b.lines.length);
+    // Rahmenfarbe: Balken links neben den Ziffern im Seitenbild suchen (wie in der Original-PDF)
+    if (smp && smp.bar) for (const b of out) {
+      const xa = Math.max(b._XL - 8, b.lx ? b.lx + 0.3 : -Infinity), xb = b._XL - 0.6;
+      b.frame = smp.bar(b._pg, xa, xb, b._hi + 0.7 * s0, b._lo - 0.5 * s0) || '';
+    }
     return out.length ? out : null;
   }
 
@@ -384,7 +462,7 @@
 .zchip{display:inline-block;min-width:2.1rem;text-align:center;padding:.15rem .5rem;border-radius:999px;font-weight:800;font-size:.85rem;border:2px solid var(--zc);background:#fff;color:#1b1200;cursor:pointer}
 .zchip.on{background:var(--zc);color:#fff}
 .zinfo{margin-left:auto;color:#6b6450;font-weight:600}
-.zloop{display:inline-block;padding:.15rem .55rem;border-radius:999px;font-weight:700;font-size:.8rem;background:#c0630b;color:#fff;cursor:pointer}
+.zloop{display:inline-block;padding:.15rem .55rem;border-radius:999px;font-weight:700;font-size:.8rem;background:#7b3fe4;color:#fff;cursor:pointer}
 .zloop[hidden]{display:none}
 .zvp{flex:1;min-height:0;overflow:hidden;position:relative;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 .zcont{position:absolute;left:0;top:0;padding:.3rem .6rem .8rem;will-change:transform;transition:transform .35s ease-out}
@@ -394,14 +472,16 @@
 .zlab{position:absolute;left:.45rem;top:.3rem;font:800 1.05rem system-ui;color:var(--zc)}
 .zlw{overflow:hidden;margin:.1rem 0 .35rem}
 .zl{position:relative;font:800 1em/1 system-ui;transition:transform .3s ease-out}
-.zc{position:absolute;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;line-height:calc(var(--p)*1em);padding:0 .06em;border-radius:6px;cursor:pointer}
-.zc b{display:block;font-weight:800}
+.zc{position:absolute;transform:translateX(-50%);width:1em;line-height:1;border-radius:6px;cursor:pointer}
+.zc b{position:absolute;left:0;right:0;text-align:center;line-height:1;font-weight:800}
+.zc .zu{position:absolute;left:50%;transform:translateX(-50%)}
+.zs.u{text-decoration:underline;text-decoration-thickness:.12em;text-underline-offset:.08em}
 .zc.oth{opacity:.32}
 .zc.cur{background:#e8a22c;box-shadow:0 0 0 2px #e8a22c}
 .zc.nx{outline:2px dashed #e8a22c;outline-offset:-2px}
-.zc.lp{background:rgba(232,162,44,.3)}
-.zc.cur.lp{background:#e8a22c}
-.zc.ls{outline:3px solid #c0630b;outline-offset:1px}
+.zc.lp{background:rgba(123,63,228,.3);box-shadow:0 0 0 1px rgba(123,63,228,.75)}
+.zc.cur.lp{background:#e8a22c;box-shadow:0 0 0 3px #7b3fe4}
+.zc.ls{background:rgba(123,63,228,.45);outline:3px solid #7b3fe4;outline-offset:1px}
 .zm{position:absolute;color:#c0630b;font-weight:800;pointer-events:none;line-height:1}
 .zs{position:absolute;transform:translateX(-50%);color:#c0630b;font-weight:700;line-height:1;pointer-events:none}
 .zx{position:absolute;line-height:1;white-space:nowrap;pointer-events:none;font-weight:600}
@@ -415,21 +495,24 @@
 
   const COL = { A: '#2e8b3a', B: '#e67e22', C: '#1aa3d9', D: '#8e5bd0', E: '#c2185b', I: '#8e5bd0', S: '#c2185b' };
   const colOf = l => COL[(l || 'A')[0].toUpperCase()] || '#6b6450';
+  const colB = b => b.frame || (b.label ? colOf(b.label) : '#333');
   let ST = null, SHEETS = null, report = '', boundKey = '', boundBars = 0;
   const mOf = t => { let i = 0; const m = S.ms; while (i < m.length - 2 && t >= m[i + 1] - 1e-6) i++; return i + 1 };
 
+  const r3 = v => Math.round(v * 1000) / 1000;
   function blockHTML(b) {
-    let n = 0, h = `<div class="zblk" style="--zc:${colOf(b.label)};--p:${b.pitch || 1}"><span class="zlab">${esc(b.label)}</span>`;
+    let n = 0, h = `<div class="zblk" style="--zc:${colB(b)}"><span class="zlab">${esc(b.label)}</span>`;
     b.lines.forEach(l => {
       h += `<div class="zlw"><div class="zl" style="width:${l.w}em;height:${l.h}em">`;
       l.cells.forEach(c => {
         const cell = b.cells[n];
         if (cell.mk || cell.cnt) h += `<span class="zm" style="left:${c.xe}em;top:${c.ye}em;transform:translateX(-50%)">${esc(c.g)}</span>`;
-        else h += `<span class="zc${cell.oth ? ' oth' : ''}" data-c="${n}" style="left:${c.xe}em;top:${c.ye}em${c.col ? ';color:' + c.col : ''}">${[...c.g].map(d => `<b>${d}</b>`).join('')}</span>`;
-        c.marks.forEach(m => { h += `<span class="zs" style="left:${m.xe}em;top:${m.ye}em;font-size:${m.fe}em${m.col ? ';color:' + m.col : ''}">${esc(m.t)}</span>` });
+        else h += `<span class="zc${cell.oth ? ' oth' : ''}" data-c="${n}" style="left:${c.xe}em;top:${c.ye}em;height:${c.hh}em${c.col ? ';color:' + c.col : ''}">${c.ds.map(d => `<b style="top:${d.y}em;font-size:${d.f}em">${esc(d.t)}</b>`).join('')}${c.ul ? `<i class="zu" style="top:${c.ul.y}em;height:${c.ul.t}em;width:${c.ul.w}em;background:${c.ul.col || 'currentColor'}"></i>` : ''}</span>`;
+        // left/top in em beziehen sich auf die eigene Schriftgröße des Elements -> durch die Größe teilen
+        c.marks.forEach(m => { h += `<span class="zs${m.ul ? ' u' : ''}" style="left:${r3(m.xe / m.fe)}em;top:${r3(m.ye / m.fe)}em;font-size:${m.fe}em${m.col ? ';color:' + m.col : ''}">${esc(m.t)}</span>` });
         n++;
       });
-      l.extras.forEach(x => { h += `<span class="zx ${x.k}" style="left:${x.xe}em;top:${x.ye}em;font-size:${x.fe}em${x.col ? ';color:' + x.col : ''}">${esc(x.t)}</span>` });
+      l.extras.forEach(x => { h += `<span class="zx ${x.k}" style="left:${r3(x.xe / x.fe)}em;top:${r3(x.ye / x.fe)}em;font-size:${x.fe}em${x.col ? ';color:' + x.col : ''}">${esc(x.t)}</span>` });
       h += '</div></div>';
     });
     return h + '</div>';
@@ -466,6 +549,11 @@
       t = Math.max(0, t);
       if (!live) { jump(t); return }
       try { if (!S.run) LTAP = 1; jump(t); if (OWN.wait) { LTAP = 0; ownArm() } } catch (e) { jump(t) }
+    };
+    const moved = new Set();
+    const panLine = (ln, v) => {
+      const mx = Math.max(0, ln.offsetWidth - ln.parentElement.clientWidth);
+      ln._tx = clp(v, 0, mx); ln.style.transform = 'translateX(' + (-ln._tx) + 'px)'; moved.add(ln);
     };
     const apply = () => { cont.style.transform = 'translate3d(0,' + (-ty) + 'px,0)' };
     const maxY = () => Math.max(0, cont.offsetHeight - vp.clientHeight);
@@ -547,15 +635,27 @@
           try { navigator.vibrate && navigator.vibrate(30) } catch (e) { }
           lpPaint = ''; V.paint();
         }, 520);
-        if (!S.run) d = { x: e.clientX, y: e.clientY, ty, m: 0 };
+        if (!S.run) { const ln = e.target.closest('.zl'); d = { x: e.clientX, y: e.clientY, ty, m: 0, ln, tx0: ln ? ln._tx || 0 : 0, ax: '' } }
       });
       vp.addEventListener('pointermove', e => {
         if (!d) return;
-        const dy = e.clientY - d.y;
-        if (!d.m && Math.hypot(e.clientX - d.x, dy) > 8) { d.m = 1; clearTimeout(lt); cont.style.transition = 'none' }
-        if (d.m) { ty = clp(d.ty - dy, 0, maxY()); apply() }
+        const dx = e.clientX - d.x, dy = e.clientY - d.y;
+        if (!d.m && Math.hypot(dx, dy) > 8) {
+          d.m = 1; clearTimeout(lt);
+          d.ax = d.ln && Math.abs(dx) > Math.abs(dy) ? 'x' : 'y';          // waagerecht: die Zeile unterm Finger, sonst der ganze Zettel
+          if (d.ax === 'x') d.ln.style.transition = 'none'; else cont.style.transition = 'none';
+        }
+        if (d.m && d.ax === 'x') panLine(d.ln, d.tx0 - dx);
+        else if (d.m) { ty = clp(d.ty - dy, 0, maxY()); apply() }
       });
-      const end = () => { clearTimeout(lt); if (d && d.m) { dragged = true; cont.style.transition = ''; setTimeout(() => { dragged = false }, 60) } d = null };
+      const end = () => { clearTimeout(lt); if (d && d.m) { dragged = true; cont.style.transition = ''; if (d.ln) d.ln.style.transition = ''; setTimeout(() => { dragged = false }, 60) } d = null };
+      // Maus/Trackpad: Umschalt+Rad oder seitliches Rad = Zeile verschieben, sonst senkrecht
+      vp.addEventListener('wheel', e => {
+        const ln = e.target.closest('.zl');
+        if (ln && (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY))) panLine(ln, (ln._tx || 0) + (e.deltaX || e.deltaY));
+        else { ty = clp(ty + e.deltaY, 0, maxY()); apply() }
+        e.preventDefault();
+      }, { passive: false });
       vp.addEventListener('pointerup', end); vp.addEventListener('pointercancel', end);
       if (live) ['pointerdown', 'pointermove', 'pointerup', 'pointercancel'].forEach(n => el.addEventListener(n, e => e.stopPropagation()));
       return el;
@@ -565,7 +665,7 @@
       if (barKey !== boundBars) {
         el.querySelector('.zbar').innerHTML = ST.tiles.map((t, i) => {
           const l = ST.blocks[t.b].label;
-          return `<span class="zchip" data-t="${i}" style="--zc:${colOf(l)}">${esc(l) || '•'}</span>`;
+          return `<span class="zchip" data-t="${i}" style="--zc:${colB(ST.blocks[t.b])}">${esc(l) || '•'}</span>`;
         }).join('') + '<span class="zloop" hidden></span><span class="zinfo"></span>';
         cont.innerHTML = ST.blocks.map((b, i) => `<div class="zbw" data-b="${i}">${b.html || (b.html = blockHTML(b))}</div>`).join('');
         barKey = boundBars; curEl = nxEl = actEl = lineEl = null; lastKey = ''; first = true; ty = 0; pend = null; lpPaint = ''; apply();
@@ -599,8 +699,10 @@
       // Jede Zeile läuft für sich: die aktive Zeile folgt dem Cursor (bei ca. 30 % der Breite), alle anderen stehen
       // an ihrem Anfang – so sieht man den Anfang der nächsten Zeile schon, bevor man dort ankommt
       const x = clp(c.offsetLeft - W * 0.3, 0, Math.max(0, line.offsetWidth - W));
-      if (lineEl && lineEl !== line) lineEl.style.transform = '';
-      lineEl = line;
+      moved.forEach(l => { if (l !== line) { l.style.transform = ''; l._tx = 0 } });
+      moved.clear();
+      if (lineEl && lineEl !== line) { lineEl.style.transform = ''; lineEl._tx = 0 }
+      lineEl = line; line._tx = x;
       if (first) line.style.transition = 'none';
       line.style.transform = 'translateX(' + (-x) + 'px)';
       const pos = n => { let y = 0; while (n && n !== cont) { y += n.offsetTop; n = n.offsetParent } return y };

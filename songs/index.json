@@ -1,5 +1,5 @@
 [ {"title": "58. Merry Christmas", "kategorie": "Weihnachtslieder", "file": "Merry-Christmas.mxl", "bpm": 110},
-  {"title": "54. Hallelujah - Official", "kategorie": "Platzkonzert", "file": "Hallelujah-Official.mxl", "bpm": 60},
+  {"title": "54. Hallelujah - Official", "kategorie": "Weihnachtslieder", "file": "Hallelujah-Official.mxl", "bpm": 60},
   {"title": "51. David-Guetta Medley", "kategorie": "Platzkonzert", "file":"Medley- Official.mxl", "bpm":120, "hinweise":[
     {"von":1, "bis":8, "text": "Bariton Intro"},
     {"von":43, "bis":46, "text": "nur Bariton"},

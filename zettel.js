@@ -3,33 +3,74 @@
    und zeigt den ganzen Zettel in Papierreihenfolge mit Cursor. Datei: songs/<Name der MXL>.pdf  (oder "zettel" in index.json). */
 (function (root) {
   'use strict';
-  const VR = /^\s*(sopran|bariton|akkord)\s*\d?\s*$/i;
+  const VN_ = '(?:sopran|bariton|akkord)\\s*\\d?';
+  const VR = new RegExp('^\\s*' + VN_ + '(?:\\s*[\\/,&+]\\s*' + VN_ + ')*\\s*$', 'i');
+  // Stimmenname vereinheitlichen: "Bariton1", "Bariton 1", "bariton (2)" -> "bariton"; "Bariton 2" bleibt "bariton 2"
+  const vkey = s => String(s || '').toLowerCase().replace(/\s*\(\d+\)\s*$/, '').replace(/\s+/g, ' ').trim().replace(/([a-zäöü])\s*(\d+)$/, '$1 $2').replace(/ 1$/, '');
+  const vkeys = s => String(s || '').split(/[\/,&+]/).map(vkey).filter(Boolean);
   const LETTER = /[A-Za-zÄÖÜäöüß]{2,}/;
-  const NUMTOK = /^[0-9#xX× ]+$/;
+  const NUMTOK = /^[0-9#xX×. ]+$/;
   const DOTS = /^[\s.·•…]+$/;
   const esc = s => String(s).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
   const clp = (v, a, b) => Math.max(a, Math.min(b, v));
 
+  /* ---------- 0. Farben: Seite rendern und die Farbe jedes Zeichens aus dem Bild lesen ---------- */
+  // imgs[Seite] = { data, width, height, vp }  (vp = pdf.js-Viewport).  Ergebnis: '' = schwarz/Standard, sonst "rgb(r,g,b)"
+  function makeSampler(imgs) {
+    return function (pg, x, y, s, w) {
+      const im = imgs[pg];
+      if (!im) return '';
+      const a = im.vp.convertToViewportPoint(x - w / 2, y + 0.78 * s), b = im.vp.convertToViewportPoint(x + w / 2, y + 0.05 * s);
+      const x0 = Math.max(0, Math.floor(Math.min(a[0], b[0]))), x1 = Math.min(im.width - 1, Math.ceil(Math.max(a[0], b[0])));
+      const y0 = Math.max(0, Math.floor(Math.min(a[1], b[1]))), y1 = Math.min(im.height - 1, Math.ceil(Math.max(a[1], b[1])));
+      const px = [];
+      for (let yy = y0; yy <= y1; yy++) for (let xx = x0; xx <= x1; xx++) {
+        const i = (yy * im.width + xx) * 4, r = im.data[i], g = im.data[i + 1], bl = im.data[i + 2], l = 0.299 * r + 0.587 * g + 0.114 * bl;
+        if (l < 200) px.push([l, r, g, bl]);
+      }
+      if (px.length < 3) return '';
+      px.sort((p, q) => p[0] - q[0]);
+      const n = Math.max(3, Math.ceil(px.length * 0.4));
+      let r = 0, g = 0, bl = 0;
+      for (let k = 0; k < n; k++) { r += px[k][1]; g += px[k][2]; bl += px[k][3] }
+      r /= n; g /= n; bl /= n;
+      return Math.max(r, g, bl) - Math.min(r, g, bl) < 45 ? '' : 'rgb(' + Math.round(r) + ',' + Math.round(g) + ',' + Math.round(bl) + ')';
+    };
+  }
+  // Rot = nur Bariton ('r'), Blau = nur Sopran ('b') – nur wenn ein Zettel für mehrere Stimmen gilt
+  function colCls(c) {
+    const m = /rgb\((\d+),(\d+),(\d+)\)/.exec(c || '');
+    if (!m) return '';
+    const r = +m[1], g = +m[2], b = +m[3];
+    if (r > 150 && g < 110 && b < 110) return 'r';
+    if (b > 150 && r < 110 && g < 170) return 'b';
+    return '';
+  }
+
   /* ---------- 1. PDF-Textelemente -> Zettel-Blöcke ---------- */
   // Jede Ziffer bekommt ihre x-Position (Ziffer = 2 Einheiten, Leerzeichen = 1 Einheit breit)
-  function chars(items) {
+  function chars(items, smp) {
     const out = [];
     for (const it of items) {
       const s = it.str;
       let tot = 0;
-      for (const c of s) tot += c === ' ' ? 1 : 2;
+      for (const c of s) tot += c === ' ' || c === '.' ? 1 : 2;
       const k = it.w / tot;
       let cum = 0;
       for (const c of s) {
-        const w = c === ' ' ? 1 : 2;
-        if (c !== ' ') out.push({ t: c === '×' ? 'x' : c.toLowerCase(), x: it.x + (cum + w / 2) * k, y: it.y, s: it.s });
+        const w = c === ' ' || c === '.' ? 1 : 2;
+        if (c !== ' ') {
+          const cx = it.x + (cum + w / 2) * k, o = { t: c === '×' ? 'x' : c.toLowerCase(), x: cx, y: it.y, s: it.s, w: w * k, col: '' };
+          if (smp && c !== '.') o.col = smp(it.pg, cx, it.y0, it.s, w * k);
+          out.push(o);
+        }
         cum += w;
       }
     }
     return out;
   }
 
-  function parseSheet(items) {
+  function parseSheet(items, smp) {
     items = items.filter(i => i.str && /\S/.test(i.str));
     // Blockbeschriftungen (A, B1, C2, I …): einzelner Großbuchstabe (ggf. mit Ziffer), steht ganz links in seiner Zeile
     const used = new Set(), labs = [];
@@ -49,10 +90,10 @@
     labs.sort((a, b) => b.y - a.y);
     if (!labs.length) labs.push({ y: Infinity, t: '' });
     const rest = items.filter(i => !used.has(i));
-    const num = rest.filter(i => !LETTER.test(i.str) && NUMTOK.test(i.str));
+    const num = rest.filter(i => !LETTER.test(i.str) && NUMTOK.test(i.str) && /[0-9#xX×]/.test(i.str));
     const tx = rest.filter(i => LETTER.test(i.str));
     const dots = rest.filter(i => !LETTER.test(i.str) && DOTS.test(i.str));
-    const ch = chars(num).filter(c => /[0-9#x]/.test(c.t));
+    const allch = chars(num, smp), ch = allch.filter(c => /[0-9#x]/.test(c.t)), dch = allch.filter(c => c.t === '.');
     if (!ch.length) return null;
     // Hauptschriftgröße der Ziffern -> größere = Griffe, deutlich kleinere = Marken (Orientierung)
     const cnt = {};
@@ -71,9 +112,13 @@
     if (!isFinite(minDy)) minDy = 1.3 * s0;
     const pitch = clp(minDy / s0, 0.9, 1.35);
     const lines = [];
+    // Neue Zeile, wenn eine Leerzeile dazwischen liegt – oder wenn die untere Reihe weniger Ziffern hat als die obere:
+    // in einer Zeile stehen unten alle Griffe, darüber nur die Teile der mehrstelligen Griffe (also gleich viele oder weniger)
+    let prevN = 0;
     for (const r of rows) {
       const l = lines[lines.length - 1];
-      if (l && l.yBot - r.y <= 1.25 * minDy) { l.ch.push(...r.ch); l.yBot = r.y } else lines.push({ yTop: r.y, yBot: r.y, ch: [...r.ch], ex: [] });
+      if (l && l.yBot - r.y <= 1.25 * minDy && r.ch.length >= prevN) { l.ch.push(...r.ch); l.yBot = r.y } else lines.push({ yTop: r.y, yBot: r.y, ch: [...r.ch], ex: [] });
+      prevN = r.ch.length;
     }
     // Zelle = Zahlen übereinander (gleiche x); Marken, Pausen und Texte der jeweils nächsten Zeile zuordnen
     for (const l of lines) {
@@ -82,7 +127,7 @@
         const k = cl[cl.length - 1];
         if (k && c.x - k.x < tol) { k.c.push(c); k.x = k.c.reduce((a, q) => a + q.x, 0) / k.c.length } else cl.push({ x: c.x, c: [c], marks: [] });
       }
-      cl.forEach(k => { k.c.sort((a, b) => b.y - a.y); k.g = k.c.map(q => q.t).join(''); k.y = k.c[0].y });
+      cl.forEach(k => { k.c.sort((a, b) => b.y - a.y); k.g = k.c.map(q => q.t).join(''); k.y = k.c[0].y; k.col = (k.c.find(q => q.col) || {}).col || '' });
       const dx = cl.slice(1).map((k, i) => k.x - cl[i].x).sort((a, b) => a - b);
       l.cw = dx.length ? dx[dx.length >> 1] : s0 * 0.87;
       l.cells = cl;
@@ -95,20 +140,25 @@
       if (l) {
         let bc = null, bd = Infinity;
         for (const c of l.cells) { const d = Math.abs(c.x - xc); if (d < bd) { bd = d; bc = c } }
-        if (bc && bd <= 0.6 * l.cw) { bc.marks.push({ t: it.str.trim(), x: xc, y: it.y, s: it.s }); return }
+        if (bc && bd <= 0.6 * l.cw) { bc.marks.push({ t: it.str.trim(), x: xc, y: it.y, s: it.s, col: it.col || '' }); return }
       }
       const n = nearest(it.y);
-      if (n && near(it.y, n) <= 1.6 * s0) n.ex.push({ k: kind, t: it.str.trim(), x: it.x, y: it.y, s: it.s, w: it.w });
+      if (n && near(it.y, n) <= 1.6 * s0) n.ex.push({ k: kind, t: it.str.trim(), x: it.x, y: it.y, s: it.s, w: it.w, col: it.col || '' });
     };
-    for (const c of small) attach({ str: c.t, x: c.x - 0.28 * c.s, y: c.y, s: c.s, w: 0.56 * c.s }, 'mk');
+    // Punkte direkt an Ziffern ("2.2.2.2", "0.") = Orientierung (schnell hintereinander), kein Griff und keine Pause
+    for (const c of dch) {
+      const l = nearest(c.y);
+      if (l && near(c.y, l) <= 1.6 * s0) l.ex.push({ k: 'dt', t: '.', x: c.x - c.w / 2, y: c.y, s: c.s, w: c.w, col: '' });
+    }
+    for (const c of small) attach({ str: c.t, x: c.x - 0.28 * c.s, y: c.y, s: c.s, w: 0.56 * c.s, col: c.col }, 'mk');
     for (const d of dots) {
       const l = nearest(d.y);
-      if (l && near(d.y, l) <= 0.4 * s0) l.ex.push({ k: 'ps', t: d.str.trim(), x: d.x, y: d.y, s: d.s, w: d.w });   // Pause (… / .. / .)
-      else attach(d, 'mk');
+      if (l && near(d.y, l) <= 0.4 * s0) l.ex.push({ k: 'ps', t: d.str.trim(), x: d.x, y: d.y, s: d.s, w: d.w, col: smp ? smp(d.pg, d.x + d.w / 2, d.y0, d.s, d.w) : '' });   // Pause (… / .. / .)
+      else attach({ ...d, col: smp ? smp(d.pg, d.x + d.w / 2, d.y0, d.s, d.w) : '' }, 'mk');
     }
     for (const t of tx) {
       const l = nearest(t.y);
-      if (l && near(t.y, l) <= 1.6 * s0) l.ex.push({ k: 'tx', t: t.str.trim(), x: t.x, y: t.y, s: t.s, w: t.w });
+      if (l && near(t.y, l) <= 1.6 * s0) l.ex.push({ k: 'tx', t: t.str.trim(), x: t.x, y: t.y, s: t.s, w: t.w, col: smp ? smp(t.pg, t.x + t.w / 2, t.y0, t.s, t.w) : '' });
     }
     // Koordinaten in em (Ziffernhöhe = 1 em) umrechnen
     let X0 = Infinity;
@@ -117,7 +167,7 @@
     const em = v => Math.round(v * 1000) / 1000;
     for (const l of lines) {
       let b = null, bd = Infinity;
-      for (const k of blocks) { const d = k.y - l.yTop; if (d >= -4 && d < bd) { bd = d; b = k } }
+      for (const k of blocks) { const d = k.y - l.yTop; if (d >= -4 && (!b || d < bd)) { bd = d; b = k } }
       if (!b) continue;
       let Yt = l.yTop;
       l.ex.forEach(e => { Yt = Math.max(Yt, e.y) });
@@ -125,17 +175,17 @@
       const cells = l.cells.map((c, i) => {
         const o = {
           g: c.g, rel: i ? Math.round((c.x - l.cells[i - 1].x) / l.cw * 100) / 100 : 1,
-          xe: em((c.x - X0) / s0), ye: em((Yt - c.y) / s0 - (pitch - 1) / 2), n: c.g.length, marks: []
+          xe: em((c.x - X0) / s0), ye: em((Yt - c.y) / s0 - (pitch - 1) / 2), n: c.g.length, marks: [], col: c.col || '', cls: colCls(c.col)
         };
         w = Math.max(w, o.xe + 0.7); h = Math.max(h, o.ye + o.n * pitch);
         for (const m of c.marks) {
-          const f = m.s / s0, mm = { t: m.t, xe: em((m.x - X0) / s0), ye: em((Yt - m.y) / s0 + 0.8 - 0.8 * f), fe: em(f) };
+          const f = m.s / s0, mm = { t: m.t, xe: em((m.x - X0) / s0), ye: em((Yt - m.y) / s0 + 0.8 - 0.8 * f), fe: em(f), col: m.col || '' };
           o.marks.push(mm); h = Math.max(h, mm.ye + f);
         }
         return o;
       });
       const extras = l.ex.map(e => {
-        const f = e.s / s0, o = { k: e.k, t: e.t, xe: em((e.x - X0) / s0), ye: em((Yt - e.y) / s0 + 0.8 - 0.8 * f), fe: em(f) };
+        const f = e.s / s0, o = { k: e.k, t: e.t, xe: em((e.x - X0) / s0), ye: em((Yt - e.y) / s0 + 0.8 - 0.8 * f), fe: em(f), col: e.col || '' };
         w = Math.max(w, o.xe + e.w / s0 + 0.2); h = Math.max(h, o.ye + f);
         return o;
       });
@@ -148,25 +198,25 @@
   // pages: [[{str,x,y,w,s}]]  ->  [{voice, blocks}]   (je Stimme das erste Blatt)
   function parseSheets(pages) {
     const stream = [];
-    pages.forEach((its, p) => its.forEach(it => stream.push({ ...it, y: it.y - p * 5000 })));
-    const heads = stream.filter(i => VR.test(i.str) && i.s >= 10.5);
+    pages.forEach((its, p) => its.forEach(it => stream.push({ ...it, pg: p, y0: it.y, y: it.y - p * 5000 })));
+    const heads = stream.filter(i => VR.test(i.str));
     // Kopfzeile eines Blatts (Titel, Stimme, Stück) gehört nicht zum Zettel
     const inHead = i => heads.some(h => Math.abs(h.y - i.y) < 4);
     stream.sort((a, b) => b.y - a.y || a.x - b.x);
     const sheets = [];
     let cur = null;
     for (const it of stream) {
-      if (VR.test(it.str) && it.s >= 10.5) { cur = { voice: it.str.trim(), items: [] }; sheets.push(cur); continue }
+      if (VR.test(it.str)) { cur = { voice: it.str.trim(), items: [] }; sheets.push(cur); continue }
       if (inHead(it)) continue;
       if (!cur) { cur = { voice: '', items: [] }; sheets.push(cur) }
       cur.items.push(it);
     }
     const res = [], seen = new Set();
     for (const s of sheets) {
-      const k = s.voice.toLowerCase();
+      const keys = vkeys(s.voice), k = keys.join('|') || s.voice.toLowerCase();
       if (seen.has(k)) continue;
-      const bl = parseSheet(s.items);
-      if (bl) { seen.add(k); res.push({ voice: s.voice, blocks: bl }) }
+      const bl = parseSheet(s.items, pages.sample);
+      if (bl) { seen.add(k); res.push({ voice: s.voice, voices: keys, blocks: bl }) }
     }
     return res;
   }
@@ -176,9 +226,10 @@
   // Ohne Zahl hinter dem schließenden "#": 2 Durchgänge. Mit Zahl und x (z.B. "#3x"): so viele Durchgänge insgesamt.
   // Ohne "x" gilt eine Zahl nur dann als Wiederholungszahl, wenn sie direkt am "#" klebt oder 4 und größer ist
   // (1–3 mit Abstand sind Ventilgriffe, also Noten).
-  function expand(block) {
+  function expand(block, excl) {
+    block.html = null;
     const cells = [];
-    block.lines.forEach((l, li) => l.cells.forEach((c, ci) => cells.push({ li, ci, g: c.g, rel: c.rel === undefined ? 1 : c.rel, mk: 0, cnt: 0 })));
+    block.lines.forEach((l, li) => l.cells.forEach((c, ci) => cells.push({ li, ci, g: c.g, rel: c.rel === undefined ? 1 : c.rel, mk: 0, cnt: 0, cls: c.cls || '', oth: 0 })));
     const out = [];
     let open = -1;
     for (let i = 0; i < cells.length; i++) {
@@ -202,6 +253,7 @@
           open = -1;
         }
       } else if (c.g === 'x') c.cnt = 1;
+      else if (excl && c.cls && excl.has(c.cls)) c.oth = 1;      // Griff einer anderen Stimme (z. B. rot = nur Bariton)
       else out.push(i);
     }
     block.cells = cells;
@@ -287,8 +339,8 @@
     return tiles;
   }
 
-  function bind(G, sheet) {
-    const blocks = sheet.blocks.map(expand);
+  function bind(G, sheet, excl) {
+    const blocks = sheet.blocks.map(b => expand(b, excl));
     const tiles = tile(G, blocks);
     const nm = new Array(G.length).fill(null), first = [], occ = {};
     tiles.forEach((t, ti) => {
@@ -318,7 +370,7 @@
   }
 
   /* ---------- 3. Anzeige: ganzer Zettel ---------- */
-  const API = { parseSheets, expand, tile, bind, live: false };
+  const API = { parseSheets, expand, tile, bind, makeSampler, colCls, live: false };
 
   if (typeof document !== 'undefined') {
     const css = document.createElement('style');
@@ -344,6 +396,7 @@
 .zl{position:relative;font:800 1em/1 system-ui;transition:transform .3s ease-out}
 .zc{position:absolute;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;line-height:calc(var(--p)*1em);padding:0 .06em;border-radius:6px;cursor:pointer}
 .zc b{display:block;font-weight:800}
+.zc.oth{opacity:.32}
 .zc.cur{background:#e8a22c;box-shadow:0 0 0 2px #e8a22c}
 .zc.nx{outline:2px dashed #e8a22c;outline-offset:-2px}
 .zc.lp{background:rgba(232,162,44,.3)}
@@ -354,6 +407,7 @@
 .zx{position:absolute;line-height:1;white-space:nowrap;pointer-events:none;font-weight:600}
 .zx.tx{font-style:italic;color:#37608f}
 .zx.ps,.zx.mk{color:#c0630b;font-weight:800}
+.zx.dt{font-weight:800;font-style:normal}
 #zsw[hidden],#lzt[hidden]{display:none!important}#zhint{display:block;font-weight:400;opacity:.8}
 #lzt{font-size:1.1rem}#lzt.off{opacity:.45}`;
     document.head.appendChild(css);
@@ -371,11 +425,11 @@
       l.cells.forEach(c => {
         const cell = b.cells[n];
         if (cell.mk || cell.cnt) h += `<span class="zm" style="left:${c.xe}em;top:${c.ye}em;transform:translateX(-50%)">${esc(c.g)}</span>`;
-        else h += `<span class="zc" data-c="${n}" style="left:${c.xe}em;top:${c.ye}em">${[...c.g].map(d => `<b>${d}</b>`).join('')}</span>`;
-        c.marks.forEach(m => { h += `<span class="zs" style="left:${m.xe}em;top:${m.ye}em;font-size:${m.fe}em">${esc(m.t)}</span>` });
+        else h += `<span class="zc${cell.oth ? ' oth' : ''}" data-c="${n}" style="left:${c.xe}em;top:${c.ye}em${c.col ? ';color:' + c.col : ''}">${[...c.g].map(d => `<b>${d}</b>`).join('')}</span>`;
+        c.marks.forEach(m => { h += `<span class="zs" style="left:${m.xe}em;top:${m.ye}em;font-size:${m.fe}em${m.col ? ';color:' + m.col : ''}">${esc(m.t)}</span>` });
         n++;
       });
-      l.extras.forEach(x => { h += `<span class="zx ${x.k}" style="left:${x.xe}em;top:${x.ye}em;font-size:${x.fe}em">${esc(x.t)}</span>` });
+      l.extras.forEach(x => { h += `<span class="zx ${x.k}" style="left:${x.xe}em;top:${x.ye}em;font-size:${x.fe}em${x.col ? ';color:' + x.col : ''}">${esc(x.t)}</span>` });
       h += '</div></div>';
     });
     return h + '</div>';
@@ -562,9 +616,8 @@
 
   function pick(name) {
     if (!SHEETS || !SHEETS.length) return null;
-    const v = s => String(s).replace(/ \(\d+\)$/, '').trim().toLowerCase();
-    const w = v(name || '');
-    return SHEETS.find(s => v(s.voice) === w) || (w === 'bariton 2' ? SHEETS.find(s => v(s.voice) === 'bariton') : null) || (SHEETS.length === 1 && !SHEETS[0].voice ? SHEETS[0] : null);
+    const k = vkey(name);
+    return SHEETS.find(s => (s.voices || vkeys(s.voice)).includes(k)) || (SHEETS.length === 1 && !SHEETS[0].voice ? SHEETS[0] : null);
   }
 
   let memoMel = null, memoKey = '', memoRes = false;
@@ -580,10 +633,13 @@
       const sheet = pick(S.parts[S.sel] && S.parts[S.sel].name);
       if (!sheet) { report = 'Auf dem Zettel gibt es keine Stimme „' + (S.parts[S.sel] ? S.parts[S.sel].name : '') + '“.'; hint(); return false }
       const G = S.mel.map(n => gr(n) || '?');
-      const key = sheet.voice + '|' + G.join(',');
+      // Zettel für mehrere Stimmen: Rot = nur Bariton, Blau = nur Sopran – die jeweils andere Farbe gehört nicht zu dieser Stimme
+      const vk = vkey(S.parts[S.sel] && S.parts[S.sel].name);
+      const excl = sheet.voices && sheet.voices.length > 1 ? (vk.startsWith('bariton') ? new Set(['b']) : vk.startsWith('sopran') ? new Set(['r']) : null) : null;
+      const key = sheet.voice + '|' + (excl ? [...excl].join('') : '') + '|' + G.join(',');
       if (key !== boundKey) {
         boundKey = key;
-        ST = bind(G, sheet);
+        ST = bind(G, sheet, excl);
         ST.meas = S.mel.map(n => mOf(n.s));
         boundBars++;
         const lab = ST.tiles.map(t => ST.blocks[t.b].label || '•').join(' ');
@@ -641,30 +697,64 @@
   async function readPdf(buf) {
     const m = await import(new URL('lib/pdf.min.js', document.baseURI).href);
     m.GlobalWorkerOptions.workerSrc = new URL('lib/pdf.worker.min.js', document.baseURI).href;
-    const d = await m.getDocument({ data: new Uint8Array(buf) }).promise, pages = [];
+    const d = await m.getDocument({ data: new Uint8Array(buf) }).promise, pages = [], imgs = [];
     for (let p = 1; p <= d.numPages; p++) {
-      const tc = await (await d.getPage(p)).getTextContent();
+      const pg = await d.getPage(p), tc = await pg.getTextContent();
       pages.push(tc.items.filter(it => it.str != null).map(it => ({ str: it.str, x: it.transform[4], y: it.transform[5], w: it.width, s: Math.abs(it.transform[3] || it.transform[0]) })));
+      try {          // Seite zeichnen, um die Schriftfarben (rot/blau …) zu lesen
+        const vp = pg.getViewport({ scale: 2 }), cv = document.createElement('canvas');
+        cv.width = Math.ceil(vp.width); cv.height = Math.ceil(vp.height);
+        const cx = cv.getContext('2d', { willReadFrequently: true });
+        cx.fillStyle = '#fff'; cx.fillRect(0, 0, cv.width, cv.height);
+        await pg.render({ canvasContext: cx, viewport: vp }).promise;
+        const id = cx.getImageData(0, 0, cv.width, cv.height);
+        imgs[p - 1] = { data: id.data, width: id.width, height: id.height, vp };
+        cv.width = cv.height = 0;
+      } catch (e) { console.warn('Zettel: Farben konnten nicht gelesen werden', e) }
     }
+    pages.sample = imgs.length ? makeSampler(imgs) : null;
     return pages;
   }
 
+  // Mögliche Dateien zu einem Song (Ordner songs/):
+  //  1) "zettel" in index.json (ein Dateiname oder eine Liste)
+  //  2) <Name der MXL>.pdf                 (darf mehrere Stimmen enthalten, die Stimme steht im Kopf der Seite)
+  //  3) <Name der MXL> <Stimme>.pdf        (eine PDF je Stimme, z. B. "tage wie diese Sopran.pdf")
+  function cands(e0, file, parts) {
+    const base = String(file).replace(/\.[^.]+$/, ''), out = [];
+    [].concat(e0 && e0.zettel ? e0.zettel : []).forEach(f => out.push(f));
+    out.push(base + '.pdf');
+    const seen = new Set();
+    (parts || []).forEach(p => {
+      const n = String(p && p.name || '').replace(/ \(\d+\)$/, '').trim();
+      if (n && !seen.has(n.toLowerCase())) { seen.add(n.toLowerCase()); out.push(base + ' ' + n + '.pdf') }
+    });
+    return [...new Set(out)];
+  }
+  API.cands = cands; API.vkey = vkey; API.pick = n => pick(n);
+
   API.load = async function (e0, file) {
     API.reset();
-    const base = String(file).replace(/\.[^.]+$/, '');
-    const cand = e0.zettel ? [e0.zettel] : [base + '.pdf'];
-    for (const f of cand) {
+    const all = [], seen = new Set();
+    for (const f of cands(e0, file, typeof S !== 'undefined' ? S.parts : [])) {
       try {
         const r = await fetch('songs/' + f, { cache: 'no-cache' });
         if (!r.ok) continue;
         if (/html/i.test(r.headers.get('content-type') || '')) continue;
-        SHEETS = parseSheets(await readPdf(await r.arrayBuffer()));
-        if (SHEETS.length) {
-          ['zsw', 'lzt'].forEach(i => { const e = document.getElementById(i); if (e) e.hidden = false });
-          syncToggles();
-          return true;
+        const pgs = await readPdf(await r.arrayBuffer()), shs = parseSheets(pgs);
+        pgs.sample = null;
+        for (const sh of shs) {
+          const ks = sh.voices && sh.voices.length ? sh.voices : [sh.voice.toLowerCase()];
+          if (ks.every(k => seen.has(k))) continue;
+          ks.forEach(k => seen.add(k)); all.push(sh);
         }
       } catch (e) { console.warn('Zettel konnte nicht gelesen werden', f, e) }
+    }
+    if (all.length) {
+      SHEETS = all;
+      ['zsw', 'lzt'].forEach(i => { const e = document.getElementById(i); if (e) e.hidden = false });
+      syncToggles();
+      return true;
     }
     SHEETS = null;
     return false;

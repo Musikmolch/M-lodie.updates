@@ -3,7 +3,7 @@
    Alle Programmteile (lib/) liegen jetzt im eigenen Ordner, kein Server von außen nötig.
    Neu gegenüber vorher: Vorab-Speichern beim Installieren, Start auch ohne Netz bei abweichender Adresse,
    Audio-Teilabrufe (Range) aus dem Speicher. */
-const C = 'moelodie-12';
+const C = 'moelodie-14';
 const CORE = ['./', 'index.html', 'manifest.json', 'icon-192.png', 'icon-512.png',
   'lib/jszip.min.js', 'lib/opensheetmusicdisplay.min.js', 'zettel.js', 'lib/pdf.min.js', 'lib/pdf.worker.min.js'];
 const wait = ms => new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ms));

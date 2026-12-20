@@ -126,13 +126,55 @@
     return out;
   }
 
-  function parseSheet(items, smp) {
+  /* ---------- Akkorde: Namen auf dem Zettel und Töne in der MXL auf eine gemeinsame Schreibweise bringen ---------- */
+  const CHORD = /^[A-G](?:#|b|♯|♭)?(?:maj|min|dim|aug|sus|add|m|M|\+|°)?(?:5|6|7|9|11|13)?(?:sus[24]|add[0-9]+)?(?:\/[A-G](?:#|b|♯|♭)?)?$/;
+  const PCS = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+  // "Am7" -> "9m", "C" -> "0", "F#m" -> "6m", "Bb" -> "10": Grundton als Zahl (0–11) plus m für Moll; 7, maj7, sus usw. zählen als Dur
+  function chordKey(s) {
+    const m = /^([A-G])(#|b|♯|♭)?(.*)$/.exec(String(s || '').trim());
+    if (!m) return '?';
+    const pc = (PCS[m[1]] + (m[2] === '#' || m[2] === '♯' ? 1 : m[2] === 'b' || m[2] === '♭' ? -1 : 0) + 12) % 12;
+    return pc + (/^(m(?!aj)|min|dim|°)/.test(m[3].split('/')[0]) ? 'm' : '');
+  }
+  // Akkord aus den gleichzeitig klingenden Tönen (MIDI) bestimmen, gleiche Schreibweise wie chordKey
+  function chordFromMidis(ms) {
+    if (!ms || !ms.length) return '?';
+    const pcs = [...new Set(ms.map(m => ((m % 12) + 12) % 12))], bass = ((Math.min(...ms) % 12) + 12) % 12;
+    let best = null;
+    for (const r of pcs) {
+      const iv = new Set(pcs.map(p => (p - r + 12) % 12)), third = iv.has(3) || iv.has(4), minor = iv.has(3) && !iv.has(4);
+      let sc = 2 + (third ? 3 : 0) + (iv.has(7) ? 2 : 0) + (iv.has(6) && !iv.has(7) && minor ? 1 : 0);
+      iv.forEach(i => { if (![0, 3, 4, 7, 10, 11, 2, 9, 5, 6].includes(i)) sc -= 2 });
+      if (r === bass) sc += 0.5;
+      if (!best || sc > best.sc) best = { sc, r, minor };
+    }
+    return best.r + (best.minor ? 'm' : '');
+  }
+  // Akkordfolge der MXL: ein Eintrag je Akkordwechsel; runOf[i] = Nummer des Akkords, in dem Ereignis i liegt
+  function chordRuns(mel) {
+    const names = mel.map(n => chordFromMidis(n.ch)), G = [], runOf = [], start = [];
+    names.forEach((k, i) => { if (!i || k !== names[i - 1]) { G.push(k); start.push(i) } runOf.push(G.length - 1) });
+    return { G, runOf, start };
+  }
+
+  function parseSheet(items, smp, chordMode) {
     items = items.filter(i => i.str && /\S/.test(i.str));
     // Blockbeschriftungen (A, B1, C2, I …): einzelner Großbuchstabe (ggf. mit Ziffer), steht ganz links in seiner Zeile
     const used = new Set(), labs = [];
+    // linker Rand der Griffe = häufigster linker Rand der Ziffernzeilen (Blockbuchstaben stehen deutlich weiter links,
+    // Akkordnamen dagegen über oder unter den Griffen)
+    const rowMin = [];
+    items.filter(i => NUMTOK.test(i.str) && /[0-9]/.test(i.str) && !LETTER.test(i.str)).sort((a, b) => b.y - a.y).forEach(i => {
+      const r = rowMin[rowMin.length - 1];
+      if (r && Math.abs(r.y - i.y) < 2.5) r.x = Math.min(r.x, i.x); else rowMin.push({ y: i.y, x: i.x });
+    });
+    const cxm = {};
+    rowMin.forEach(r => { const k = Math.round(r.x); cxm[k] = (cxm[k] || 0) + 1 });
+    const xGrip = rowMin.length ? +Object.keys(cxm).sort((a, b) => cxm[b] - cxm[a])[0] : Infinity;
     for (const it of items) {
       const t = it.str.trim();
       if (!/^[A-Z]([0-9]{1,2})?$/.test(t)) continue;
+      if (it.x > xGrip - 6) continue;
       if (items.some(o => o !== it && Math.abs(o.y - it.y) < 3 && o.x < it.x - 2)) continue;
       let txt = t, end = it.x + it.w;
       used.add(it);
@@ -145,7 +187,17 @@
     }
     labs.sort((a, b) => b.y - a.y);
     if (!labs.length) labs.push({ y: Infinity, t: '' });
-    const rest = items.filter(i => !used.has(i));
+    let rest = items.filter(i => !used.has(i));
+    const chordTok = [];
+    if (chordMode) rest = rest.filter(it => {
+      const s = it.str, toks = [...s.matchAll(/\S+/g)];
+      if (!toks.length || !toks.every(m => CHORD.test(m[0]))) return true;
+      toks.forEach(m => {
+        const x = it.x + (m.index / s.length) * it.w, w = (m[0].length / s.length) * it.w;
+        chordTok.push({ t: m[0], x, w, y: it.y, s: it.s, col: smp ? smp(it.pg, x + w / 2, it.y0, it.s, w) : '' });
+      });
+      return false;
+    });
     const num = rest.filter(i => !LETTER.test(i.str) && NUMTOK.test(i.str) && /[0-9#xX×]/.test(i.str));
     const tx = rest.filter(i => LETTER.test(i.str));
     const dots = rest.filter(i => !LETTER.test(i.str) && DOTS.test(i.str));
@@ -173,7 +225,7 @@
     let prevN = 0;
     for (const r of rows) {
       const l = lines[lines.length - 1];
-      if (l && l.yBot - r.y <= 1.25 * minDy && r.ch.length >= prevN) { l.ch.push(...r.ch); l.yBot = r.y } else lines.push({ yTop: r.y, yBot: r.y, ch: [...r.ch], ex: [] });
+      if (l && l.yBot - r.y <= Math.min(1.25 * minDy, 1.5 * s0) && r.ch.length >= prevN) { l.ch.push(...r.ch); l.yBot = r.y } else lines.push({ yTop: r.y, yBot: r.y, ch: [...r.ch], ex: [] });
       prevN = r.ch.length;
     }
     // Zelle = Zahlen übereinander (gleiche x); Marken, Pausen und Texte der jeweils nächsten Zeile zuordnen
@@ -216,9 +268,13 @@
       const l = nearest(t.y);
       if (l && near(t.y, l) <= 1.6 * s0) l.ex.push({ k: 'tx', t: t.str.trim(), x: t.x, y: t.y, s: t.s, w: t.w, col: smp ? smp(t.pg, t.x + t.w / 2, t.y0, t.s, t.w) : '' });
     }
+    for (const c of chordTok) {
+      const l = nearest(c.y);
+      if (l && near(c.y, l) <= 1.8 * s0) (l.chords = l.chords || []).push(c);
+    }
     // Koordinaten in em (Ziffernhöhe = 1 em) umrechnen
     let X0 = Infinity;
-    for (const l of lines) { l.cells.forEach(c => { X0 = Math.min(X0, c.x - 0.3 * s0) }); l.ex.forEach(e => { X0 = Math.min(X0, e.x) }) }
+    for (const l of lines) { l.cells.forEach(c => { X0 = Math.min(X0, c.x - 0.3 * s0) }); l.ex.forEach(e => { X0 = Math.min(X0, e.x) }); (l.chords || []).forEach(c => { X0 = Math.min(X0, c.x) }) }
     const blocks = labs.map(b => ({ label: b.t, y: b.y, lx: b.lx || 0, lines: [], pitch, frame: '' }));
     const em = v => Math.round(v * 1000) / 1000;
     for (const l of lines) {
@@ -227,6 +283,7 @@
       if (!b) continue;
       let Yt = l.yTop;
       l.ex.forEach(e => { Yt = Math.max(Yt, e.y) });
+      (l.chords || []).forEach(c => { Yt = Math.max(Yt, c.y) });
       let w = 0, h = 0;
       const cells = l.cells.map((c, i) => {
         // Jede Ziffer bekommt ihre eigene Höhe (Grundlinie wie im Original), damit nichts verrutscht
@@ -254,6 +311,16 @@
         }
         return o;
       });
+      // Zettel für Akkord-Stimme: die Griffe bleiben als Anzeige stehen (nicht anwählbar), Ziel des Cursors sind die Akkordnamen
+      if (chordMode) {
+        cells.forEach(c => { c.dis = 1 });
+        (l.chords || []).forEach(c => {
+          const f = c.s / s0, T = (Yt - c.y) / s0 + 0.8 - 0.8 * f, wch = c.w / s0;
+          cells.push({ g: c.t, ch: 1, rel: 1, xe: em((c.x + c.w / 2 - X0) / s0), ye: em(T), hh: em(f), wch: em(wch), n: 1, marks: [], col: c.col || '', cls: '', ds: [{ t: c.t, y: 0, f: em(f) }], ul: null });
+          w = Math.max(w, (c.x + c.w - X0) / s0 + 0.3); h = Math.max(h, T + f);
+        });
+        cells.sort((a, b) => a.xe - b.xe);
+      }
       const extras = l.ex.map(e => {
         const f = e.s / s0, o = { k: e.k, t: e.t, xe: em((e.x - X0) / s0), ye: em((Yt - e.y) / s0 + 0.8 - 0.8 * f), fe: em(f), col: e.col || '' };
         w = Math.max(w, o.xe + e.w / s0 + 0.2); h = Math.max(h, o.ye + f);
@@ -293,7 +360,7 @@
     for (const s of sheets) {
       const keys = vkeys(s.voice), k = keys.join('|') || s.voice.toLowerCase();
       if (seen.has(k)) continue;
-      const bl = parseSheet(s.items, pages.sample);
+      const bl = parseSheet(s.items, pages.sample, vkeys(s.voice).some(k => k.startsWith('akkord')));
       if (bl) { seen.add(k); res.push({ voice: s.voice, voices: keys, blocks: bl }) }
     }
     return res;
@@ -307,11 +374,12 @@
   function expand(block, excl) {
     block.html = null;
     const cells = [];
-    block.lines.forEach((l, li) => l.cells.forEach((c, ci) => cells.push({ li, ci, g: c.g, rel: c.rel === undefined ? 1 : c.rel, mk: 0, cnt: 0, cls: c.cls || '', oth: 0 })));
+    block.lines.forEach((l, li) => l.cells.forEach((c, ci) => cells.push({ li, ci, g: c.g, rel: c.rel === undefined ? 1 : c.rel, mk: 0, cnt: 0, cls: c.cls || '', oth: 0, dis: c.dis ? 1 : 0, ch: c.ch ? 1 : 0 })));
     const out = [];
     let open = -1;
     for (let i = 0; i < cells.length; i++) {
       const c = cells[i];
+      if (c.dis) continue;                   // Anzeige-Zelle (z. B. Griffe auf einem Akkord-Zettel)
       if (c.g === '#') {
         c.mk = 1;
         if (open < 0) open = out.length;
@@ -336,7 +404,7 @@
     }
     block.cells = cells;
     block.exp = out;
-    block.seq = out.map(i => cells[i].g);
+    block.seq = out.map(i => cells[i].ch ? chordKey(cells[i].g) : cells[i].g);
     return block;
   }
 
@@ -448,7 +516,7 @@
   }
 
   /* ---------- 3. Anzeige: ganzer Zettel ---------- */
-  const API = { parseSheets, expand, tile, bind, makeSampler, colCls, live: false };
+  const API = { parseSheets, expand, tile, bind, makeSampler, colCls, chordKey, chordFromMidis, chordRuns, live: false };
 
   if (typeof document !== 'undefined') {
     const css = document.createElement('style');
@@ -462,7 +530,7 @@
 .zchip{display:inline-block;min-width:2.1rem;text-align:center;padding:.15rem .5rem;border-radius:999px;font-weight:800;font-size:.85rem;border:2px solid var(--zc);background:#fff;color:#1b1200;cursor:pointer}
 .zchip.on{background:var(--zc);color:#fff}
 .zinfo{margin-left:auto;color:#6b6450;font-weight:600}
-.zloop{display:inline-block;padding:.15rem .55rem;border-radius:999px;font-weight:700;font-size:.8rem;background:#7b3fe4;color:#fff;cursor:pointer}
+.zloop{display:inline-block;padding:.15rem .55rem;border-radius:999px;font-weight:700;font-size:.8rem;background:#2e9e4f;color:#fff;cursor:pointer}
 .zloop[hidden]{display:none}
 .zvp{flex:1;min-height:0;overflow:hidden;position:relative;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 .zcont{position:absolute;left:0;top:0;padding:.3rem .6rem .8rem;will-change:transform;transition:transform .35s ease-out}
@@ -477,11 +545,14 @@
 .zc .zu{position:absolute;left:50%;transform:translateX(-50%)}
 .zs.u{text-decoration:underline;text-decoration-thickness:.12em;text-underline-offset:.08em}
 .zc.oth{opacity:.32}
+.zc.ng{pointer-events:none}
+.zc.ch{background:rgba(55,96,143,.1);cursor:pointer}
+.zc.ch b{font-weight:800;white-space:nowrap}
 .zc.cur{background:#e8a22c;box-shadow:0 0 0 2px #e8a22c}
 .zc.nx{outline:2px dashed #e8a22c;outline-offset:-2px}
-.zc.lp{background:rgba(123,63,228,.3);box-shadow:0 0 0 1px rgba(123,63,228,.75)}
-.zc.cur.lp{background:#e8a22c;box-shadow:0 0 0 3px #7b3fe4}
-.zc.ls{background:rgba(123,63,228,.45);outline:3px solid #7b3fe4;outline-offset:1px}
+.zc.lp{background:#d3efd8;border-radius:.4em;box-shadow:0 0 .3em .06em #d3efd8}
+.zc.cur.lp{background:#e8a22c;box-shadow:0 0 .3em .06em #e8a22c}
+.zc.ls{background:#8fd39d;border-radius:.4em;box-shadow:0 0 .3em .06em #8fd39d}
 .zm{position:absolute;color:#c0630b;font-weight:800;pointer-events:none;line-height:1}
 .zs{position:absolute;transform:translateX(-50%);color:#c0630b;font-weight:700;line-height:1;pointer-events:none}
 .zx{position:absolute;line-height:1;white-space:nowrap;pointer-events:none;font-weight:600}
@@ -507,7 +578,7 @@
       l.cells.forEach(c => {
         const cell = b.cells[n];
         if (cell.mk || cell.cnt) h += `<span class="zm" style="left:${c.xe}em;top:${c.ye}em;transform:translateX(-50%)">${esc(c.g)}</span>`;
-        else h += `<span class="zc${cell.oth ? ' oth' : ''}" data-c="${n}" style="left:${c.xe}em;top:${c.ye}em;height:${c.hh}em${c.col ? ';color:' + c.col : ''}">${c.ds.map(d => `<b style="top:${d.y}em;font-size:${d.f}em">${esc(d.t)}</b>`).join('')}${c.ul ? `<i class="zu" style="top:${c.ul.y}em;height:${c.ul.t}em;width:${c.ul.w}em;background:${c.ul.col || 'currentColor'}"></i>` : ''}</span>`;
+        else h += `<span class="zc${cell.ch ? ' ch' : ''}${cell.dis ? ' ng' : ''}${cell.oth ? ' oth' : ''}"${cell.dis ? '' : ` data-c="${n}"`} style="left:${c.xe}em;top:${c.ye}em;height:${c.hh}em${c.wch ? ';width:' + c.wch + 'em' : ''}${c.col ? ';color:' + c.col : ''}">${c.ds.map(d => `<b style="top:${d.y}em;font-size:${d.f}em">${esc(d.t)}</b>`).join('')}${c.ul ? `<i class="zu" style="top:${c.ul.y}em;height:${c.ul.t}em;width:${c.ul.w}em;background:${c.ul.col || 'currentColor'}"></i>` : ''}</span>`;
         // left/top in em beziehen sich auf die eigene Schriftgröße des Elements -> durch die Größe teilen
         c.marks.forEach(m => { h += `<span class="zs${m.ul ? ' u' : ''}" style="left:${r3(m.xe / m.fe)}em;top:${r3(m.ye / m.fe)}em;font-size:${m.fe}em${m.col ? ';color:' + m.col : ''}">${esc(m.t)}</span>` });
         n++;
@@ -572,7 +643,7 @@
     }
     function clearLoop() { pend = null; if (loopOn()) fire('lp', false); lpPaint = ''; V.paint() }
     V.paint = function () {
-      if (!ST || !cont) return;
+      if (!ST || !cont || live) return;
       const on = loopOn(), la = on ? +$$('la').value : 0, lb = on ? +$$('lb').value : 0;
       const k = (on ? 1 : 0) + '|' + la + '|' + lb + '|' + (pend ? pend.f : -1) + '|' + barKey;
       if (k === lpPaint) return;
@@ -624,7 +695,7 @@
         dragged = false;
         const c = e.target.closest('.zc[data-c]');
         clearTimeout(lt);
-        if (c) lt = setTimeout(() => {         // Langdruck: Loop-Start setzen
+        if (c && !live) lt = setTimeout(() => {         // Langdruck: Loop-Start setzen (nicht im Live-Notenzettel)
           lt = null;
           const b = +c.closest('.zbw').dataset.b, ci = +c.dataset.c, k = pickTile(b, ci, cur);
           if (k < 0) return;
@@ -734,21 +805,29 @@
       if (P.zet === false) return false;
       const sheet = pick(S.parts[S.sel] && S.parts[S.sel].name);
       if (!sheet) { report = 'Auf dem Zettel gibt es keine Stimme „' + (S.parts[S.sel] ? S.parts[S.sel].name : '') + '“.'; hint(); return false }
-      const G = S.mel.map(n => gr(n) || '?');
+      // Stimme „Akkord“: statt der Töne zählen die Akkordwechsel (ein Eintrag je Akkord, nicht je Anschlag)
+      const akMode = vkey(S.parts[S.sel] && S.parts[S.sel].name).startsWith('akkord'), runs = akMode ? chordRuns(S.mel) : null;
+      const G = akMode ? runs.G : S.mel.map(n => gr(n) || '?');
       // Zettel für mehrere Stimmen: Rot = nur Bariton, Blau = nur Sopran – die jeweils andere Farbe gehört nicht zu dieser Stimme
       const vk = vkey(S.parts[S.sel] && S.parts[S.sel].name);
       const excl = sheet.voices && sheet.voices.length > 1 ? (vk.startsWith('bariton') ? new Set(['b']) : vk.startsWith('sopran') ? new Set(['r']) : null) : null;
-      const key = sheet.voice + '|' + (excl ? [...excl].join('') : '') + '|' + G.join(',');
+      const key = sheet.voice + '|' + (akMode ? 'ak' : '') + (excl ? [...excl].join('') : '') + '|' + G.join(',');
       if (key !== boundKey) {
         boundKey = key;
         ST = bind(G, sheet, excl);
+        if (akMode) {          // Akkord-Nummern wieder auf die einzelnen Anschläge der Stimme übertragen
+          const st = runs.start, N = S.mel.length;
+          ST.nm = runs.runOf.map(r => ST.nm[r]);
+          ST.first = ST.first.map(f => { const o = {}; for (const k in f) o[k] = st[f[k]]; return o });
+          ST.tiles.forEach(t => { const s = t.start, e = t.end; t.start = st[s]; t.end = e < st.length ? st[e] : N; t.bad = t.bad.map(i => st[i]) });
+        }
         ST.meas = S.mel.map(n => mOf(n.s));
         boundBars++;
         const lab = ST.tiles.map(t => ST.blocks[t.b].label || '•').join(' ');
         const bad = ST.tiles.reduce((a, t) => a + t.bad.length, 0);
         const un = ST.unplayed.map(i => ST.blocks[i].label || '•').join(' ');
         report = ST.coverage >= 0.5
-          ? 'Zettel erkannt: ' + lab + ' · ' + Math.round(ST.coverage * 100) + ' % der Noten' + (bad ? ' · ' + bad + ' Abweichung' + (bad > 1 ? 'en' : '') + ' (Zahlen weichen von der MXL ab)' : '') + (un ? ' · nur angezeigt (kein Cursor): ' + un : '')
+          ? 'Zettel erkannt: ' + lab + ' · ' + Math.round(ST.coverage * 100) + (akMode ? ' % der Akkordwechsel' : ' % der Noten') + (bad ? ' · ' + bad + ' Abweichung' + (bad > 1 ? 'en' : '') + ' (Zahlen weichen von der MXL ab)' : '') + (un ? ' · nur angezeigt (kein Cursor): ' + un : '')
           : 'Zettel passt nicht zu diesem Lied (' + Math.round(ST.coverage * 100) + ' % erkannt).';
         if (ST.coverage >= 0.5 && bad) console.warn('Zettel-Abweichungen (Takt):', ST.tiles.flatMap(t => t.bad.map(i => ST.meas[i])));
       }

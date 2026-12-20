@@ -530,7 +530,7 @@
 .zchip{display:inline-block;min-width:2.1rem;text-align:center;padding:.15rem .5rem;border-radius:999px;font-weight:800;font-size:.85rem;border:2px solid var(--zc);background:#fff;color:#1b1200;cursor:pointer}
 .zchip.on{background:var(--zc);color:#fff}
 .zinfo{margin-left:auto;color:#6b6450;font-weight:600}
-.zloop{display:inline-block;padding:.15rem .55rem;border-radius:999px;font-weight:700;font-size:.8rem;background:#2e9e4f;color:#fff;cursor:pointer}
+.zloop{display:inline-block;padding:.15rem .55rem;border-radius:999px;font-weight:700;font-size:.8rem;background:#7b3fe4;color:#fff;cursor:pointer}
 .zloop[hidden]{display:none}
 .zvp{flex:1;min-height:0;overflow:hidden;position:relative;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 .zcont{position:absolute;left:0;top:0;padding:.3rem .6rem .8rem;will-change:transform;transition:transform .35s ease-out}
@@ -550,9 +550,9 @@
 .zc.ch b{font-weight:800;white-space:nowrap}
 .zc.cur{background:#e8a22c;box-shadow:0 0 0 2px #e8a22c}
 .zc.nx{outline:2px dashed #e8a22c;outline-offset:-2px}
-.zc.lp{background:#d3efd8;border-radius:.4em;box-shadow:0 0 .3em .06em #d3efd8}
+.zc.lp{background:#cdb4f3;border-radius:.4em;box-shadow:0 0 .3em .06em #cdb4f3}
 .zc.cur.lp{background:#e8a22c;box-shadow:0 0 .3em .06em #e8a22c}
-.zc.ls{background:#8fd39d;border-radius:.4em;box-shadow:0 0 .3em .06em #8fd39d}
+.zc.ls{background:#a47be8;border-radius:.4em;box-shadow:0 0 .3em .06em #a47be8}
 .zm{position:absolute;color:#c0630b;font-weight:800;pointer-events:none;line-height:1}
 .zs{position:absolute;transform:translateX(-50%);color:#c0630b;font-weight:700;line-height:1;pointer-events:none}
 .zx{position:absolute;line-height:1;white-space:nowrap;pointer-events:none;font-weight:600}

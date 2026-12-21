@@ -2,6 +2,7 @@
 <html lang="de"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#0e1a2b">
+<meta name="color-scheme" content="dark">
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icon-192.png">
 <meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes">
@@ -277,7 +278,6 @@ button,select{min-height:48px;font-size:1rem}
   <label class="sw" style="margin:.2rem 0 .7rem"><span>🫱 Rechtshänder</span><input type="checkbox" id="hand"><span>Linkshänder 🫲</span></label>
    <label class="sw" style="margin:.2rem 0 .7rem"><input type="checkbox" id="notes"><span>Noten statt Zahlen</span></label>
   <label class="sw" id="zsw" hidden style="margin:.2rem 0 .7rem"><input type="checkbox" id="zet" checked><span><b>📄 Zettel-Ansicht</b><small id="zhint"></small></span></label>
-  <label class="sw" id="zfw" hidden style="margin:.2rem 0 .7rem"><input type="checkbox" id="zfc"><span><b>📜 Ganzer Zettel</b><small>alle Blöcke wie auf Papier, die Zeile läuft durch</small></span></label>
   <label class="sw" style="margin:.2rem 0 .7rem"><input type="checkbox" id="stems"><span>Notenhälse in der Tabulatur</span></label>
   
   
@@ -500,7 +500,7 @@ function step(dt){const q=60/(+$('#tempo').value*S.bq),m=P.mode,tq=P.tol/1e3/q,m
  else if(m=='watch'){while(mel[S.mi]&&mel[S.mi].s<=nt+(.12+LA)/q){mel0(mel[S.mi],ctx.currentTime+Math.max(0,(mel[S.mi].s-nt)*q-LA));S.mi++}}
  else playStep(nt,dt/q,tq,q);
  if(S.node&&(nt>=S.melEnd||(m=='play'&&!S.cx.full&&gr(S.cx)!=cb())))stopMel();
- let lim=nt+(.12+LA)/q;if(m=='practise'&&mel[S.mi])lim=Math.min(lim,mel[S.mi].s);if($('#lp').checked)lim=Math.min(lim,S.ms[Math.max(1,Math.min(+$('#lb').value,S.ms.length-1))]-1e-6);
+ let lim=nt+(.12+LA)/q;if(m=='practise'&&mel[S.mi])lim=Math.min(lim,mel[S.mi].s);if($('#lp').checked)lim=Math.min(lim,(window.ZT&&ZT.lpT?ZT.lpT.b:S.ms[Math.max(1,Math.min(+$('#lb').value,S.ms.length-1))])-1e-6);
  while(S.acc[S.ai]&&S.acc[S.ai].s<=lim){const e=S.acc[S.ai++];if(S.aud[e.p]&&!AU)note(e,q,ctx.currentTime+Math.max(0,(e.s-nt)*q-LA))}
  if(AU){const rt=+$('#tempo').value/S.ab,p=S.ao+nt*60/(S.ab*S.bq)+LA*rt;
   if(nt>S.t+1e-9&&p>=0){const now=performance.now();
@@ -510,7 +510,7 @@ function step(dt){const q=60/(+$('#tempo').value*S.bq),m=P.mode,tq=P.tol/1e3/q,m
     else r=rt*(1+Math.max(-.06,Math.min(.06,d*.8)));
     if(Math.abs(AU.playbackRate-r)>.002)AU.playbackRate=r}}
   else AU.pause()}
- S.adv=nt>S.t+1e-9;S.tn=performance.now();S.t=nt;const lp=$('#lp').checked,A=S.ms[Math.max(0,Math.min(+$('#la').value,S.ms.length-1)-1)],B=S.ms[Math.max(1,Math.min(+$('#lb').value,S.ms.length-1))];
+ S.adv=nt>S.t+1e-9;S.tn=performance.now();S.t=nt;const lp=$('#lp').checked,A=window.ZT&&ZT.lpT?ZT.lpT.a:S.ms[Math.max(0,Math.min(+$('#la').value,S.ms.length-1)-1)],B=window.ZT&&ZT.lpT?ZT.lpT.b:S.ms[Math.max(1,Math.min(+$('#lb').value,S.ms.length-1))];
  if(lp&&B>A&&nt>=B)seek(A);else if(nt>S.end+.5)fin()}
 const DT=()=>S.run&&S.adv?S.t+Math.min(performance.now()-S.tn,30)/1000/(60/(+$('#tempo').value*S.bq)):S.t;
 const FC=document.getElementById('fall'),fx=FC.getContext('2d'),VC={3:'#e9b44c',2:'#e9b44c',1:'#e9b44c'},FK={bar:null,ok:'#5be38a',actok:'#5be38a66',act:'#ffffff44',zero:'#b9c8dc',line:'#e8c46acc',pill:'#0a1322e6',pillbd:'#e8c46a',pilltx:'#ffe08a',pillok:'#5be38a'};
@@ -578,7 +578,7 @@ setInterval(()=>{const n=performance.now(),dt=(n-lt)/1e3;lt=n;if(S.run)(document
 const PL=$('#play');(function raf(){if(PL.classList.contains('on'))draw();else if(document.getElementById('free').classList.contains('on'))freeUpdate();else if(document.getElementById('live').classList.contains('on'))liveDraw();requestAnimationFrame(raf)})();
 $('#go').onclick=async()=>{if(S.run){S.run=0;stopMel();AU&&AU.pause();$('#go').textContent='▶';return}if(!S.mel.length)return;
  try{await aud()}catch{return}
- if(S.t<0){S.pts=S.cnt=0;S.fb=null;let a=$('#lp').checked?S.ms[Math.max(0,+$('#la').value-1)]||0:0;if(P.mode=='practise'){const f=S.mel[idx(S.mel,a)];if(f)a=f.s;seek(a)}else seek(a>0?a:-1)}
+ if(S.t<0){S.pts=S.cnt=0;S.fb=null;let a=$('#lp').checked?(window.ZT&&ZT.lpT?ZT.lpT.a:S.ms[Math.max(0,+$('#la').value-1)]||0):0;if(P.mode=='practise'){const f=S.mel[idx(S.mel,a)];if(f)a=f.s;seek(a)}else seek(a>0?a:-1)}
  S.run=1;lt=performance.now();$('#go').textContent='⏸'};
 $('#stop').onclick=stopAll;
 const setHand=()=>{$('#valves').classList.toggle('lh',P.hand=='l');lanesDirty();$('#hand').checked=$('#hand2').checked=P.hand=='l'};

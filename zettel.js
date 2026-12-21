@@ -544,7 +544,7 @@
 .zc b{position:absolute;left:0;right:0;text-align:center;line-height:1;font-weight:800}
 .zc .zu{position:absolute;left:50%;transform:translateX(-50%)}
 .zs.u{text-decoration:underline;text-decoration-thickness:.12em;text-underline-offset:.08em}
-.zc.oth{opacity:.32}
+.zc.oth{cursor:default}
 .zc.ng{pointer-events:none}
 .zc.ch{background:rgba(55,96,143,.1);cursor:pointer}
 .zc.ch b{font-weight:800;white-space:nowrap}
@@ -568,6 +568,8 @@
   const colOf = l => COL[(l || 'A')[0].toUpperCase()] || '#6b6450';
   const colB = b => b.frame || (b.label ? colOf(b.label) : '#333');
   let ST = null, SHEETS = null, report = '', boundKey = '', boundBars = 0;
+  // Loop auf den Ton genau: {a, b} in Schlägen (Start des ersten bis Ende des letzten gewählten Tons). null = Loop nach Takten (App)
+  let LPT = null, firing = false;
   const mOf = t => { let i = 0; const m = S.ms; while (i < m.length - 2 && t >= m[i + 1] - 1e-6) i++; return i + 1 };
 
   const r3 = v => Math.round(v * 1000) / 1000;
@@ -636,22 +638,30 @@
     };
     /* --- Loop (Takte der App): Langdruck = Start, Tippen = Ende --- */
     const loopOn = () => { const lp = $$('lp'); return !!(lp && lp.checked) };
-    const fire = (n, v) => { const e = $$(n); if (!e) return; if (v !== undefined) { if (e.type === 'checkbox') e.checked = v; else e.value = v } ['input', 'change'].forEach(t => e.dispatchEvent(new Event(t, { bubbles: true }))) };
-    function setLoop(a, b) {
-      fire('la', a); fire('lb', b); fire('lp', true);
-      if (!S.run) jmp(S.ms[a - 1] || 0);
+    const fire = (n, v) => {
+      const e = $$(n); if (!e) return;
+      if (v !== undefined) { if (e.type === 'checkbox') e.checked = v; else e.value = v }
+      firing = true; ['input', 'change'].forEach(t => e.dispatchEvent(new Event(t, { bubbles: true }))); firing = false;
+    };
+    // la/lb = Takte (für die Anzeige und als Rückfall), ta/tb = genauer Anfang und Ende in Schlägen
+    function setLoop(la, lb, ta, tb) {
+      fire('la', la); fire('lb', lb); fire('lp', true);
+      LPT = { a: ta, b: tb };
+      if (!S.run) jmp(ta);
     }
-    function clearLoop() { pend = null; if (loopOn()) fire('lp', false); lpPaint = ''; V.paint() }
+    function clearLoop() { pend = null; LPT = null; if (loopOn()) fire('lp', false); lpPaint = ''; V.paint() }
     V.paint = function () {
       if (!ST || !cont || live) return;
       const on = loopOn(), la = on ? +$$('la').value : 0, lb = on ? +$$('lb').value : 0;
-      const k = (on ? 1 : 0) + '|' + la + '|' + lb + '|' + (pend ? pend.f : -1) + '|' + barKey;
+      const lt = on && LPT ? LPT : null;
+      const k = (on ? 1 : 0) + '|' + la + '|' + lb + '|' + (lt ? lt.a + ':' + lt.b : '') + '|' + (pend ? pend.f : -1) + '|' + barKey;
       if (k === lpPaint) return;
       lpPaint = k;
       const set = new Set();
+      // nur die Zellen vom gewählten Start- bis zum gewählten Endgriff markieren (nicht den ganzen Takt)
       if (on) for (let i = 0; i < S.mel.length; i++) {
-        const m = ST.meas[i], x = ST.nm[i];
-        if (x && m >= la && m <= lb) set.add(ST.tiles[x.t].b + ':' + x.c);
+        const m = ST.meas[i], x = ST.nm[i], t = S.mel[i].s;
+        if (x && (lt ? t >= lt.a - 1e-6 && t < lt.b - 1e-6 : m >= la && m <= lb)) set.add(ST.tiles[x.t].b + ':' + x.c);
       }
       [...cont.children].forEach((bw, bi) => bw.querySelectorAll('.zc').forEach(c => {
         c.classList.toggle('lp', set.has(bi + ':' + c.dataset.c));
@@ -659,7 +669,8 @@
       }));
       const lc = el.querySelector('.zloop');
       lc.hidden = !(on || pend);
-      lc.textContent = pend ? 'Loop: Ende antippen ✕' : 'Loop Takt ' + la + (lb !== la ? '–' + lb : '') + ' ✕';
+      const ma = lt ? mOf(lt.a) : la, mb = lt ? mOf(lt.b - 1e-6) : lb;
+      lc.textContent = pend ? 'Loop: Ende antippen ✕' : 'Loop Takt ' + ma + (mb !== ma ? '–' + mb : '') + ' ✕';
     };
     function dom() {
       if (el) return el;
@@ -682,8 +693,13 @@
         if (pend) {              // Loop-Ende gewählt
           const k = pickTile(b, ci, pend.k, true);
           if (k < 0) return;
-          const m2 = ST.meas[ST.first[k][ci]];
-          setLoop(Math.min(pend.m, m2), Math.max(pend.m, m2));
+          let i1 = pend.f, i2 = ST.first[k][ci];
+          if (i2 < i1) [i1, i2] = [i2, i1];          // Ende liegt vor dem Start: Rollen tauschen
+          // das Ende ist der letzte Ton der Endzelle (mehrere Töne auf einer Zelle gehören dazu)
+          const cellOf = i => ST.nm[i] ? ST.tiles[ST.nm[i].t].b + ':' + ST.nm[i].c : '';
+          let j = i2;
+          while (j + 1 < S.mel.length && cellOf(j + 1) === cellOf(i2)) j++;
+          setLoop(ST.meas[i1], ST.meas[j], S.mel[i1].s, S.mel[j].s + (S.mel[j].d || 0));
           pend = null; lpPaint = ''; V.paint();
           return;
         }
@@ -866,12 +882,16 @@
   };
 
   API.reset = function () {
-    SHEETS = null; ST = null; boundKey = ''; memoMel = null; report = ''; liveOn = false;
+    LPT = null; SHEETS = null; ST = null; boundKey = ''; memoMel = null; report = ''; liveOn = false;
     API.hide(); VN.reset(); VL.reset(); hint();
     const lh = document.getElementById('lscore'); lh && lh.classList.remove('lz');
     ['zsw', 'lzt'].forEach(i => { const e = document.getElementById(i); if (e) e.hidden = true });
   };
   API.ok = () => !!SHEETS && SHEETS.length > 0;
+  // genauer Loop (nur wenn der Loop-Schalter an ist) – wird vom Abspielcode der App gelesen
+  Object.defineProperty(API, 'lpT', { get: () => { const lp = typeof document !== 'undefined' && document.getElementById('lp'); return LPT && lp && lp.checked ? LPT : null } });
+  // Ändert jemand Takt von/bis oder den Schalter von Hand, gilt wieder der Loop nach Takten
+  if (typeof document !== 'undefined') ['la', 'lb', 'lp'].forEach(i => { const e = document.getElementById(i); e && ['input', 'change'].forEach(t => e.addEventListener(t, () => { if (!firing) LPT = null })) });
   API.setSheets = s => { SHEETS = s };
   API.blockHTML = blockHTML;
 

@@ -86,10 +86,12 @@
       if (l < 200) px.push([l, r, g, bl]);
     }
     if (px.length < 6) return '';
-    px.sort((p, q) => p[0] - q[0]);
-    const n = Math.max(3, Math.ceil(px.length * 0.4));
+    const colored = px.filter(p => Math.max(p[1], p[2], p[3]) - Math.min(p[1], p[2], p[3]) >= 45);
+    const use = colored.length >= 6 ? colored : px;
+    use.sort((p, q) => p[0] - q[0]);
+    const n = Math.max(3, Math.ceil(use.length * 0.4));
     let r = 0, g = 0, bl = 0;
-    for (let k = 0; k < n; k++) { r += px[k][1]; g += px[k][2]; bl += px[k][3] }
+    for (let k = 0; k < n; k++) { r += use[k][1]; g += use[k][2]; bl += use[k][3] }
     r /= n; g /= n; bl /= n;
     return Math.max(r, g, bl) - Math.min(r, g, bl) < 45 ? '#333' : 'rgb(' + Math.round(r) + ',' + Math.round(g) + ',' + Math.round(bl) + ')';
   }
@@ -161,6 +163,24 @@
     items = items.filter(i => i.str && /\S/.test(i.str));
     // Blockbeschriftungen (A, B1, C2, I …): einzelner Großbuchstabe (ggf. mit Ziffer), steht ganz links in seiner Zeile
     const used = new Set(), labs = [];
+    // Ablaufzeile oben auf dem Zettel: Blocknamen mit Bindestrichen, z. B. "I-A-B1-I-A-B2-B1-I" (auch in einzelne Stücke zerlegt)
+    let order = null;
+    {
+      const TOK = /^[A-Z][0-9]{0,2}$/, DASH = /^[-–—]$/, FULL = /^[A-Z][0-9]{0,2}(?:[-–—][A-Z][0-9]{0,2}){2,}$/;
+      const cand = items.filter(i => { const t = i.str.trim(); return TOK.test(t) || DASH.test(t) || FULL.test(t) }).sort((a, b) => b.y - a.y || a.x - b.x);
+      let run = [];
+      const flush = () => {
+        const s = run.map(i => i.str.trim()).join('');
+        if (!order && run.length && /^[A-Z][0-9]{0,2}(?:[-–—][A-Z][0-9]{0,2}){2,}$/.test(s)) { order = s.split(/[-–—]/); run.forEach(i => used.add(i)) }
+        run = [];
+      };
+      for (const it of cand) {
+        const p = run[run.length - 1];
+        if (p && (Math.abs(p.y - it.y) > 3 || it.x - (p.x + p.w) > 14)) flush();
+        run.push(it);
+      }
+      flush();
+    }
     // linker Rand der Griffe = häufigster linker Rand der Ziffernzeilen (Blockbuchstaben stehen deutlich weiter links,
     // Akkordnamen dagegen über oder unter den Griffen)
     const rowMin = [];
@@ -172,6 +192,7 @@
     rowMin.forEach(r => { const k = Math.round(r.x); cxm[k] = (cxm[k] || 0) + 1 });
     const xGrip = rowMin.length ? +Object.keys(cxm).sort((a, b) => cxm[b] - cxm[a])[0] : Infinity;
     for (const it of items) {
+      if (used.has(it)) continue;
       const t = it.str.trim();
       if (!/^[A-Z]([0-9]{1,2})?$/.test(t)) continue;
       if (it.x > xGrip - 6) continue;
@@ -199,15 +220,25 @@
       return false;
     });
     const num = rest.filter(i => !LETTER.test(i.str) && NUMTOK.test(i.str) && /[0-9#xX×]/.test(i.str));
-    const tx = rest.filter(i => LETTER.test(i.str));
     const dots = rest.filter(i => !LETTER.test(i.str) && DOTS.test(i.str));
+    const tx = rest.filter(i => /\S/.test(i.str) && !num.includes(i) && !dots.includes(i));
     const allch = chars(num, smp), ch = allch.filter(c => /[0-9#x]/.test(c.t)), dch = allch.filter(c => c.t === '.');
     if (!ch.length) return null;
     // Hauptschriftgröße der Ziffern -> größere = Griffe, deutlich kleinere = Marken (Orientierung)
     const cnt = {};
     ch.forEach(c => { const k = Math.round(c.s * 2) / 2; cnt[k] = (cnt[k] || 0) + 1 });
     const s0 = +Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a])[0];
-    const big = ch.filter(c => c.s >= 0.8 * s0), small = ch.filter(c => c.s < 0.8 * s0);
+    // Keine Griffe: deutlich kleine Ziffern, Ziffern über 3 (Griffe gibt es nur 0–3) und – wenn die Farbe bekannt ist –
+    // lila Zahlen (Wiederholungszahl über dem Griff) und orange Ziffern (Orientierung unter dem Griff)
+    const rgb = c => { const m = /rgb\((\d+),(\d+),(\d+)\)/.exec(c || ''); return m ? [+m[1], +m[2], +m[3]] : null };
+    const isPurple = c => { const v = rgb(c); return !!v && v[0] > 100 && v[2] > 100 && v[1] < 0.5 * Math.min(v[0], v[2]) };      // Lila/Magenta: Rot und Blau stark, Grün schwach
+    const isOrange = c => { const v = rgb(c); return !!v && v[0] > 200 && v[1] > 90 && v[1] < 180 && v[2] < 110 };
+    // Farbige Ziffern in einer Griffzeile (gleiche Höhe wie die übrigen Griffe, z. B. lila „0 3“ bei „Snow is“) sind Griffe;
+    // farbige Ziffern in anderer Höhe (über oder unter der Zeile) sind Wiederholungszahlen bzw. Orientierung
+    const sureY = ch.filter(c => !(c.s < 0.8 * s0) && !(/[0-9]/.test(c.t) && (+c.t > 3 || isPurple(c.col) || isOrange(c.col)))).map(c => c.y);
+    const onRow = c => sureY.some(y => Math.abs(y - c.y) < 2.5);
+    const notGrip = c => /[0-9]/.test(c.t) && (c.s < 0.8 * s0 || +c.t > 3 || ((isPurple(c.col) || isOrange(c.col)) && !onRow(c)));
+    const big = ch.filter(c => !notGrip(c) && !(c.s < 0.8 * s0)), small = ch.filter(c => notGrip(c) || c.s < 0.8 * s0);
     // Zeilen (gleiche y) und daraus Notenzeilen (Zahlenstapel aus 1–3 Zeilen)
     big.sort((a, b) => b.y - a.y || a.x - b.x);
     const rows = [];
@@ -215,19 +246,29 @@
       const r = rows[rows.length - 1];
       if (r && Math.abs(r.y - c.y) < 2.5) r.ch.push(c); else rows.push({ y: c.y, ch: [c] });
     }
-    let minDy = Infinity;
-    for (let i = 1; i < rows.length; i++) { const d = rows[i - 1].y - rows[i].y; if (d > 0.3 * s0 && d < minDy) minDy = d }
-    if (!isFinite(minDy)) minDy = 1.3 * s0;
-    const pitch = clp(minDy / s0, 0.9, 1.35);
+    // Eine Reihe gehört zur Zeile darüber, wenn sie dort einen Zahlenstapel bildet: gleiche Spalten, die obere Reihe hat
+    // nicht mehr Zahlen als die untere und die Ziffern steigen nach unten (1 über 2, 2 über 3 …).
+    const dig = c => /[0-9]/.test(c.t);
+    const linked = (U, L) => {
+      if (L.ch.length < U.ch.length) return 0;
+      let ok = 0;
+      for (const u of U.ch) {
+        const m = L.ch.find(q => Math.abs(q.x - u.x) < 0.3 * s0);
+        if (!m) continue;
+        if (dig(u) && dig(m) && !(+u.t < +m.t)) return 0;
+        ok++;
+      }
+      return ok >= 0.6 * U.ch.length ? U.y - L.y : 0;
+    };
+    const links = rows.map((r, i) => i ? linked(rows[i - 1], r) : 0);
+    const lk = links.filter(v => v > 0.3 * s0);
+    const stackPitch = lk.length ? Math.min(...lk) : 1.3 * s0;
+    const pitch = clp(stackPitch / s0, 0.9, 1.35);
     const lines = [];
-    // Neue Zeile, wenn eine Leerzeile dazwischen liegt – oder wenn die untere Reihe weniger Ziffern hat als die obere:
-    // in einer Zeile stehen unten alle Griffe, darüber nur die Teile der mehrstelligen Griffe (also gleich viele oder weniger)
-    let prevN = 0;
-    for (const r of rows) {
+    rows.forEach((r, i) => {
       const l = lines[lines.length - 1];
-      if (l && l.yBot - r.y <= Math.min(1.25 * minDy, 1.5 * s0) && r.ch.length >= prevN) { l.ch.push(...r.ch); l.yBot = r.y } else lines.push({ yTop: r.y, yBot: r.y, ch: [...r.ch], ex: [] });
-      prevN = r.ch.length;
-    }
+      if (l && links[i] > 0 && links[i] <= 3.2 * s0) { l.ch.push(...r.ch); l.yBot = r.y } else lines.push({ yTop: r.y, yBot: r.y, ch: [...r.ch], ex: [] });
+    });
     // Zelle = Zahlen übereinander (gleiche x); Marken, Pausen und Texte der jeweils nächsten Zeile zuordnen
     for (const l of lines) {
       const cs = l.ch.sort((a, b) => a.x - b.x), cl = [], tol = 0.3 * s0;
@@ -243,12 +284,21 @@
     const near = (y, l) => y > l.yTop ? y - l.yTop : y < l.yBot ? l.yBot - y : 0;
     const nearest = y => lines.reduce((b, l) => !b || near(y, l) < near(y, b) ? l : b, null);
     const markLine = y => { let b = null; for (const l of lines) { if (y <= l.yBot + 0.4 * s0 && (!b || l.yBot - y < b.yBot - y)) b = l } return b };
-    const attach = (it, kind) => {
-      const xc = it.x + it.w / 2, l = markLine(it.y);
+    // Zeile direkt unter einem Element (Element steht darüber)
+    const upLine = y => { let b = null; for (const l of lines) { const d = y - l.yTop; if (d > 0.25 * s0 && d <= 1.9 * s0 && (!b || d < y - b.yTop)) b = l } return b };
+    const attach = (it, kind, allowAbove) => {
+      const xc = it.x + it.w / 2;
+      let l = markLine(it.y), above = false;
+      const up = allowAbove ? upLine(it.y) : null;
+      // über der Zeile (kleine Zahl = wie oft der Griff gespielt wird) oder unter der Zeile (Orientierung)?
+      if (up && (!l || it.y - up.yTop < l.yBot - it.y)) { l = up; above = true }
       if (l) {
         let bc = null, bd = Infinity;
         for (const c of l.cells) { const d = Math.abs(c.x - xc); if (d < bd) { bd = d; bc = c } }
-        if (bc && bd <= 0.6 * l.cw) { bc.marks.push({ t: it.str.trim(), x: xc, y: it.y, s: it.s, col: it.col || '', ul: !!(smp && smp.ul && it.pg !== undefined && smp.ul(it.pg, xc, it.y0, it.s, it.w)) }); return }
+        if (bc && bd <= 0.6 * l.cw) {
+          bc.marks.push({ t: it.str.trim(), x: xc, y: it.y, s: it.s, col: it.col || '', above, ul: !above && !!(smp && smp.ul && it.pg !== undefined && smp.ul(it.pg, xc, it.y0, it.s, it.w)) });
+          return;
+        }
       }
       const n = nearest(it.y);
       if (n && near(it.y, n) <= 1.6 * s0) n.ex.push({ k: kind, t: it.str.trim(), x: it.x, y: it.y, s: it.s, w: it.w, col: it.col || '' });
@@ -258,15 +308,29 @@
       const l = nearest(c.y);
       if (l && near(c.y, l) <= 1.6 * s0) l.ex.push({ k: 'dt', t: '.', x: c.x - c.w / 2, y: c.y, s: c.s, w: c.w, col: '' });
     }
-    for (const c of small) attach({ str: c.t, x: c.x - 0.28 * c.s, y: c.y, s: c.s, w: 0.56 * c.s, col: c.col, pg: c.pg, y0: c.y + (c.off || 0) }, 'mk');
+    for (const c of small) attach({ str: c.t, x: c.x - 0.28 * c.s, y: c.y, s: c.s, w: 0.56 * c.s, col: c.col, pg: c.pg, y0: c.y + (c.off || 0) }, 'mk', /[0-9]/.test(c.t));
+    // Punktreihen (". . . ." / "…") in einzelne Punkte zerlegen: jeder Punkt unter einem Griff = Orientierung,
+    // Punkte in der Griffzeile selbst (z. B. am Ende) = Pause
+    const dotToks = [];
     for (const d of dots) {
-      const l = nearest(d.y);
-      if (l && near(d.y, l) <= 0.4 * s0) l.ex.push({ k: 'ps', t: d.str.trim(), x: d.x, y: d.y, s: d.s, w: d.w, col: smp ? smp(d.pg, d.x + d.w / 2, d.y0, d.s, d.w) : '' });   // Pause (… / .. / .)
-      else attach({ ...d, col: smp ? smp(d.pg, d.x + d.w / 2, d.y0, d.s, d.w) : '' }, 'mk');
+      let tot = 0;
+      for (const c of d.str) tot += c === '…' ? 3 : 1;
+      const k = d.w / tot;
+      let cum = 0;
+      for (const c of d.str) {
+        const w = c === '…' ? 3 : 1;
+        if (c !== ' ') dotToks.push({ str: c, x: d.x + cum * k, w: w * k, y: d.y, s: d.s, pg: d.pg, y0: d.y0 });
+        cum += w;
+      }
+    }
+    for (const d of dotToks) {
+      const l = nearest(d.y), col = smp ? smp(d.pg, d.x + d.w / 2, d.y0, d.s, d.w) : '';
+      if (l && near(d.y, l) <= 0.4 * s0) l.ex.push({ k: 'ps', t: d.str, x: d.x, y: d.y, s: d.s, w: d.w, col });   // Pause
+      else attach({ ...d, col }, 'mk', false);
     }
     for (const t of tx) {
       const l = nearest(t.y);
-      if (l && near(t.y, l) <= 1.6 * s0) l.ex.push({ k: 'tx', t: t.str.trim(), x: t.x, y: t.y, s: t.s, w: t.w, col: smp ? smp(t.pg, t.x + t.w / 2, t.y0, t.s, t.w) : '' });
+      if (l && near(t.y, l) <= 2.2 * s0) l.ex.push({ k: 'tx', t: t.str.trim(), x: t.x, y: t.y, s: t.s, w: t.w, col: smp ? smp(t.pg, t.x + t.w / 2, t.y0, t.s, t.w) : '' });
     }
     for (const c of chordTok) {
       const l = nearest(c.y);
@@ -284,6 +348,7 @@
       let Yt = l.yTop;
       l.ex.forEach(e => { Yt = Math.max(Yt, e.y) });
       (l.chords || []).forEach(c => { Yt = Math.max(Yt, c.y) });
+      l.cells.forEach(c => c.marks.forEach(m => { Yt = Math.max(Yt, m.y) }));
       let w = 0, h = 0;
       const cells = l.cells.map((c, i) => {
         // Jede Ziffer bekommt ihre eigene Höhe (Grundlinie wie im Original), damit nichts verrutscht
@@ -306,9 +371,12 @@
         };
         w = Math.max(w, o.xe + 0.7); h = Math.max(h, o.ye + o.hh);
         for (const m of c.marks) {
-          const f = m.s / s0, mm = { t: m.t, xe: em((m.x - X0) / s0), ye: em((Yt - m.y) / s0 + 0.8 - 0.8 * f), fe: em(f), col: m.col || '', ul: !!m.ul };
+          const f = m.s / s0, mm = { t: m.t, xe: em((m.x - X0) / s0), ye: em((Yt - m.y) / s0 + 0.8 - 0.8 * f), fe: em(f), col: m.col || '', ul: !!m.ul, above: !!m.above };
           o.marks.push(mm); h = Math.max(h, mm.ye + f);
         }
+        // kleine Zahl über dem Griff = so oft wird dieser Ton gespielt (zählt beim Abgleich mit der MXL mehrfach)
+        const rc = c.marks.filter(m => m.above && /^[0-9]+$/.test(m.t)).sort((a, b) => a.x - b.x);
+        if (rc.length) o.rep = Math.min(64, Math.max(1, parseInt(rc.map(m => m.t).join(''), 10)));
         return o;
       });
       // Zettel für Akkord-Stimme: die Griffe bleiben als Anzeige stehen (nicht anwählbar), Ziel des Cursors sind die Akkordnamen
@@ -332,10 +400,12 @@
       b._pg = l.ch[0].pg; b._XL = Math.min(b._XL === undefined ? Infinity : b._XL, ...l.cells.map(c => c.x - 0.3 * s0));
     }
     const out = blocks.filter(b => b.lines.length);
+    out.order = order;
     // Rahmenfarbe: Balken links neben den Ziffern im Seitenbild suchen (wie in der Original-PDF)
     if (smp && smp.bar) for (const b of out) {
       const xa = Math.max(b._XL - 8, b.lx ? b.lx + 0.3 : -Infinity), xb = b._XL - 0.6;
-      b.frame = smp.bar(b._pg, xa, xb, b._hi + 0.7 * s0, b._lo - 0.5 * s0) || '';
+      // erst rechts von der Beschriftung suchen, sonst im ganzen Randstreifen (Beschriftung hat meist die Rahmenfarbe)
+      b.frame = smp.bar(b._pg, xa, xb, b._hi + 0.7 * s0, b._lo - 0.5 * s0) || smp.bar(b._pg, b._XL - 8, xb, b._hi + 0.7 * s0, b._lo - 0.5 * s0) || '';
     }
     return out.length ? out : null;
   }
@@ -361,7 +431,7 @@
       const keys = vkeys(s.voice), k = keys.join('|') || s.voice.toLowerCase();
       if (seen.has(k)) continue;
       const bl = parseSheet(s.items, pages.sample, vkeys(s.voice).some(k => k.startsWith('akkord')));
-      if (bl) { seen.add(k); res.push({ voice: s.voice, voices: keys, blocks: bl }) }
+      if (bl) { seen.add(k); res.push({ voice: s.voice, voices: keys, blocks: bl, order: bl.order || null }) }
     }
     return res;
   }
@@ -374,7 +444,7 @@
   function expand(block, excl) {
     block.html = null;
     const cells = [];
-    block.lines.forEach((l, li) => l.cells.forEach((c, ci) => cells.push({ li, ci, g: c.g, rel: c.rel === undefined ? 1 : c.rel, mk: 0, cnt: 0, cls: c.cls || '', oth: 0, dis: c.dis ? 1 : 0, ch: c.ch ? 1 : 0 })));
+    block.lines.forEach((l, li) => l.cells.forEach((c, ci) => cells.push({ li, ci, g: c.g, rel: c.rel === undefined ? 1 : c.rel, mk: 0, cnt: 0, cls: c.cls || '', oth: 0, dis: c.dis ? 1 : 0, ch: c.ch ? 1 : 0, rep: c.rep || 1 })));
     const out = [];
     let open = -1;
     for (let i = 0; i < cells.length; i++) {
@@ -400,7 +470,7 @@
         }
       } else if (c.g === 'x') c.cnt = 1;
       else if (excl && c.cls && excl.has(c.cls)) c.oth = 1;      // Griff einer anderen Stimme (z. B. rot = nur Bariton)
-      else out.push(i);
+      else for (let r = 0; r < c.rep; r++) out.push(i);
     }
     block.cells = cells;
     block.exp = out;
@@ -442,7 +512,7 @@
       } else if (D[k][m] === D[k][m - 1] + 1) { map[m - 1] = Math.max(0, k - 1); bad.push(i + m - 1); m-- }
       else k--;
     }
-    return { map, bad };
+    return { map, bad, cost: D[L][M] };
   }
 
   // G: Griffe der Melodie ('23','0',… oder '?')  blocks: expandierte Blöcke
@@ -485,9 +555,67 @@
     return tiles;
   }
 
-  function bind(G, sheet, excl) {
+  // Wie tile(), aber die Blöcke müssen in der Reihenfolge der Ablaufzeile gespielt werden; jeder Block darf sich
+  // wiederholen (z. B. "Intro 4x"). Gleiche Namen (zweimal B1) werden der Reihe nach den Blöcken gleichen Namens zugeordnet.
+  function tileOrdered(G, blocks, order) {
+    const N = G.length, B = 6, SKIP = 2, INF = 1e9, tol = 0.15;
+    const byLabel = {};
+    blocks.forEach((b, i) => (byLabel[b.label] = byLabel[b.label] || []).push(i));
+    const seen = {}, ord = [];
+    for (const t of order) {
+      const L = byLabel[t];
+      if (!L) return null;
+      seen[t] = (seen[t] || 0) + 1;
+      ord.push(L[Math.min(seen[t], L.length) - 1]);
+    }
+    const O = ord.length, cache = new Map();
+    const costs = (bi, i) => { const k = bi * 1e6 + i; let v = cache.get(k); if (!v) { v = band(blocks[bi].seq, G, i, B); cache.set(k, v) } return v };
+    const best = Array.from({ length: O }, () => new Array(N + 1).fill(INF)), back = Array.from({ length: O }, () => new Array(N + 1).fill(null));
+    const start = new Array(N + 1).fill(INF);
+    start[0] = 0;
+    for (let i = 1; i <= N; i++) start[i] = start[i - 1] + SKIP;
+    for (let i = 0; i <= N; i++) {
+      if (i < N) for (let o = 0; o < O; o++) if (best[o][i] + SKIP < best[o][i + 1]) { best[o][i + 1] = best[o][i] + SKIP; back[o][i + 1] = { skip: 1, i } }
+      for (let o = 0; o < O; o++) {
+        let v0 = INF, from = null;
+        if (o === 0) { v0 = start[i]; from = { po: -1, pi: i } }
+        if (o > 0 && best[o - 1][i] < v0) { v0 = best[o - 1][i]; from = { po: o - 1, pi: i } }
+        if (best[o][i] + 0.3 < v0) { v0 = best[o][i] + 0.3; from = { po: o, pi: i } }
+        if (v0 >= INF) continue;
+        const b = blocks[ord[o]], L = b.seq.length, thr = Math.max(3, Math.floor(L * tol));
+        if (!L) continue;
+        const cs = costs(ord[o], i);
+        for (let m = Math.max(1, L - B); m < cs.length; m++) {
+          if (cs[m] > thr || i + m > N) continue;
+          const v = v0 + cs[m];
+          if (v < best[o][i + m]) { best[o][i + m] = v; back[o][i + m] = { ...from, tile: { b: ord[o], start: i, end: i + m, cost: cs[m] } } }
+        }
+      }
+    }
+    if (best[O - 1][N] >= INF) return null;
+    const tiles = [];
+    let o = O - 1, j = N;
+    while (true) {
+      const k = back[o][j];
+      if (!k) break;
+      if (k.skip) { j = k.i; continue }
+      tiles.push(k.tile);
+      if (k.po < 0) break;
+      o = k.po; j = k.pi;
+    }
+    return tiles.reverse();
+  }
+
+  // forced: fertige Aufteilung [{b, start, end}] (z. B. von einer anderen Stimme übernommen) statt selbst zu suchen
+  function bind(G, sheet, excl, forced) {
     const blocks = sheet.blocks.map(b => expand(b, excl));
-    const tiles = tile(G, blocks);
+    let tiles = null;
+    if (forced && forced.length) {
+      tiles = forced.map(t => ({ b: t.b, start: t.start, end: t.end, cost: trace(blocks[t.b].seq, G, t.start, t.end).cost }));
+    }
+    if (!tiles) tiles = sheet.order ? tileOrdered(G, blocks, sheet.order) : null;
+    if (tiles && G.length && tiles.reduce((a, t) => a + t.end - t.start, 0) / G.length < 0.5) tiles = null;
+    if (!tiles) tiles = tile(G, blocks);
     const nm = new Array(G.length).fill(null), first = [], occ = {};
     tiles.forEach((t, ti) => {
       const blk = blocks[t.b];
@@ -543,6 +671,7 @@
 .zc{position:absolute;transform:translateX(-50%);width:1em;line-height:1;border-radius:6px;cursor:pointer}
 .zc b{position:absolute;left:0;right:0;text-align:center;line-height:1;font-weight:800}
 .zc .zu{position:absolute;left:50%;transform:translateX(-50%)}
+.zs.cn{font-weight:800}
 .zs.u{text-decoration:underline;text-decoration-thickness:.12em;text-underline-offset:.08em}
 .zc.oth{cursor:default}
 .zc.ng{pointer-events:none}
@@ -601,7 +730,7 @@
         if (cell.mk || cell.cnt) h += `<span class="zm" style="left:${c.xe}em;top:${c.ye}em;transform:translateX(-50%)">${esc(c.g)}</span>`;
         else h += `<span class="zc${cell.ch ? ' ch' : ''}${cell.dis ? ' ng' : ''}${cell.oth ? ' oth' : ''}"${cell.dis ? '' : ` data-c="${n}"`} style="left:${c.xe}em;top:${c.ye}em;height:${c.hh}em${c.wch ? ';width:' + c.wch + 'em' : ''}${c.col ? ';color:' + c.col : ''}">${c.ds.map(d => `<b style="top:${d.y}em;font-size:${d.f}em">${esc(d.t)}</b>`).join('')}${c.ul ? `<i class="zu" style="top:${c.ul.y}em;height:${c.ul.t}em;width:${c.ul.w}em;background:${c.ul.col || 'currentColor'}"></i>` : ''}</span>`;
         // left/top in em beziehen sich auf die eigene Schriftgröße des Elements -> durch die Größe teilen
-        c.marks.forEach(m => { h += `<span class="zs${m.ul ? ' u' : ''}" style="left:${r3(m.xe / m.fe)}em;top:${r3(m.ye / m.fe)}em;font-size:${m.fe}em${m.col ? ';color:' + m.col : ''}">${esc(m.t)}</span>` });
+        c.marks.forEach(m => { h += `<span class="zs${m.ul ? ' u' : ''}${m.above ? ' cn' : ''}" style="left:${r3(m.xe / m.fe)}em;top:${r3(m.ye / m.fe)}em;font-size:${m.fe}em${m.col ? ';color:' + m.col : ''}">${esc(m.t)}</span>` });
         n++;
       });
       l.extras.forEach(x => { h += `<span class="zx ${x.k}" style="left:${r3(x.xe / x.fe)}em;top:${r3(x.ye / x.fe)}em;font-size:${x.fe}em${x.col ? ';color:' + x.col : ''}">${esc(x.t)}</span>` });
@@ -828,6 +957,42 @@
     return SHEETS.find(s => (s.voices || vkeys(s.voice)).includes(k)) || (SHEETS.length === 1 && !SHEETS[0].voice ? SHEETS[0] : null);
   }
 
+  // Akkord-Zettel: die Blöcke sehen oft gleich aus (überall Am F C G). Deshalb die Aufteilung der Bariton- oder Sopran-
+  // Stimme desselben Titels übernehmen (gleiche Blocknamen, gleiche Zeitpunkte), sofern deren Zettel passt.
+  function exclFor(sheet, name) {
+    const vk = vkey(name);
+    return sheet.voices && sheet.voices.length > 1 ? (vk.startsWith('bariton') ? new Set(['b']) : vk.startsWith('sopran') ? new Set(['r']) : null) : null;
+  }
+  function refTiling(sheet, runs) {
+    try {
+      const rank = n => /^bariton/i.test(n) ? 0 : /^sopran/i.test(n) ? 1 : 9;
+      const cands = S.parts.map((p, i) => ({ p, i })).filter(({ p, i }) => i !== S.sel && p.ev && p.ev.length && rank(String(p.name).trim()) < 9 && pick(p.name))
+        .sort((a, b) => rank(String(a.p.name).trim()) - rank(String(b.p.name).trim()));
+      for (const { p } of cands) {
+        const ins = /^sopran/i.test(String(p.name).trim()) ? 'sop' : 'bar', off = ins === 'sop' ? 12 : 0, tab = (P.g && P.g[ins]) || DEF;
+        const mel = p.ev.map(e => ({ ...e })).sort((a, b) => a.s - b.s);
+        const G = mel.map(n => { const k = BASE.indexOf(n.m - off); return k < 0 ? '?' : tab[k] });
+        const sr = pick(p.name), R = bind(G, sr, exclFor(sr, p.name));
+        if (R.coverage < 0.8 || !R.tiles.length) continue;
+        const byLabel = {};
+        sheet.blocks.forEach((b, i) => (byLabel[b.label] = byLabel[b.label] || []).push(i));
+        const seen = {}, forced = [];
+        let ok = true;
+        R.tiles.forEach((t, k) => {
+          const lab = R.blocks[t.b].label, L = byLabel[lab];
+          if (!L) { ok = false; return }
+          seen[lab] = (seen[lab] || 0) + 1;
+          const t0 = mel[t.start].s, t1 = k + 1 < R.tiles.length ? mel[R.tiles[k + 1].start].s : Infinity;
+          const rs = [];
+          runs.start.forEach((e, r) => { const s = S.mel[e].s; if (s >= t0 - 1e-6 && s < t1 - 1e-6) rs.push(r) });
+          if (rs.length) forced.push({ b: L[Math.min(seen[lab], L.length) - 1], start: rs[0], end: rs[rs.length - 1] + 1 });
+        });
+        if (ok && forced.length) return forced;
+      }
+    } catch (e) { console.warn('Zettel: Aufteilung der anderen Stimme nicht nutzbar', e) }
+    return null;
+  }
+
   let memoMel = null, memoKey = '', memoRes = false;
   function hint() { const el = document.getElementById('zhint'); if (el) el.textContent = report }
 
@@ -849,7 +1014,7 @@
       const key = sheet.voice + '|' + (akMode ? 'ak' : '') + (excl ? [...excl].join('') : '') + '|' + G.join(',');
       if (key !== boundKey) {
         boundKey = key;
-        ST = bind(G, sheet, excl);
+        ST = bind(G, sheet, excl, akMode ? refTiling(sheet, runs) : null);
         if (akMode) {          // Akkord-Nummern wieder auf die einzelnen Anschläge der Stimme übertragen
           const st = runs.start, N = S.mel.length;
           ST.nm = runs.runOf.map(r => ST.nm[r]);

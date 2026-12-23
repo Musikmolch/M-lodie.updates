@@ -20,21 +20,37 @@
     const f = function (pg, x, y, s, w) {
       const im = imgs[pg];
       if (!im) return '';
-      const a = im.vp.convertToViewportPoint(x - w / 2, y + 0.78 * s), b = im.vp.convertToViewportPoint(x + w / 2, y + 0.05 * s);
+      const a = im.vp.convertToViewportPoint(x - 0.45 * w, y + 0.68 * s), b = im.vp.convertToViewportPoint(x + 0.45 * w, y + 0.08 * s);
       const x0 = Math.max(0, Math.floor(Math.min(a[0], b[0]))), x1 = Math.min(im.width - 1, Math.ceil(Math.max(a[0], b[0])));
       const y0 = Math.max(0, Math.floor(Math.min(a[1], b[1]))), y1 = Math.min(im.height - 1, Math.ceil(Math.max(a[1], b[1])));
       const px = [];
       for (let yy = y0; yy <= y1; yy++) for (let xx = x0; xx <= x1; xx++) {
         const i = (yy * im.width + xx) * 4, r = im.data[i], g = im.data[i + 1], bl = im.data[i + 2], l = 0.299 * r + 0.587 * g + 0.114 * bl;
-        if (l < 200) px.push([l, r, g, bl]);
+        if (l < 170) px.push([l, r, g, bl]);
       }
       if (px.length < 3) return '';
-      px.sort((p, q) => p[0] - q[0]);
-      const n = Math.max(3, Math.ceil(px.length * 0.4));
+      // Farbe der Mehrheit der Pixel (Farbton in 12 Stufen, dazu „neutral“): so zählen schmale Linien neben der Ziffer
+      // (roter Rahmen, rot gestrichelter Strich) nicht, wenn die Ziffer selbst eine andere Farbe hat
+      const bin = p => {
+        const mx = Math.max(p[1], p[2], p[3]), mn = Math.min(p[1], p[2], p[3]);
+        if (mx - mn < 45) return 12;
+        let h;
+        if (mx === p[1]) h = ((p[2] - p[3]) / (mx - mn) + 6) % 6; else if (mx === p[2]) h = (p[3] - p[1]) / (mx - mn) + 2; else h = (p[1] - p[2]) / (mx - mn) + 4;
+        return Math.floor(h * 2) % 12;
+      };
+      const cnt = new Array(13).fill(0);
+      px.forEach(p => { cnt[bin(p)]++ });
+      let top = 0;
+      for (let k = 1; k < 13; k++) if (cnt[k] > cnt[top]) top = k;
+      const use = px.filter(p => bin(p) === top);
+      if (top === 12) return '';
+      use.sort((p, q) => p[0] - q[0]);
+      const n = Math.max(3, Math.ceil(use.length * 0.4));
       let r = 0, g = 0, bl = 0;
-      for (let k = 0; k < n; k++) { r += px[k][1]; g += px[k][2]; bl += px[k][3] }
-      r /= n; g /= n; bl /= n;
-      return Math.max(r, g, bl) - Math.min(r, g, bl) < 45 ? '' : 'rgb(' + Math.round(r) + ',' + Math.round(g) + ',' + Math.round(bl) + ')';
+      for (let k = 0; k < Math.min(n, use.length); k++) { r += use[k][1]; g += use[k][2]; bl += use[k][3] }
+      const m = Math.min(n, use.length);
+      r /= m; g /= m; bl /= m;
+      return 'rgb(' + Math.round(r) + ',' + Math.round(g) + ',' + Math.round(bl) + ')';
     };
     f.bar = (pg, xa, xb, yHi, yLo) => barColor(imgs, pg, xa, xb, yHi, yLo);
     // Strich unter einem Zeichen (Grundlinie y, Breite w): {d, t, col} in pt unter der Grundlinie, oder null
@@ -210,9 +226,12 @@
     if (!labs.length) labs.push({ y: Infinity, t: '' });
     let rest = items.filter(i => !used.has(i));
     const chordTok = [];
+    const rest0 = rest;
     if (chordMode) rest = rest.filter(it => {
       const s = it.str, toks = [...s.matchAll(/\S+/g)];
       if (!toks.length || !toks.every(m => CHORD.test(m[0]))) return true;
+      // direkt neben normalem Text auf gleicher Höhe (z. B. "jetzt I, A, dann B2") = Teil des Satzes
+      if (rest0.some(o => o !== it && Math.abs(o.y - it.y) < 3 && /[a-zäöüß]{2,}/i.test(o.str) && !toks.every(m => CHORD.test(o.str.trim())) && (o.x + o.w >= it.x - 12 && o.x <= it.x + it.w + 12))) return true;
       toks.forEach(m => {
         const x = it.x + (m.index / s.length) * it.w, w = (m[0].length / s.length) * it.w;
         chordTok.push({ t: m[0], x, w, y: it.y, s: it.s, col: smp ? smp(it.pg, x + w / 2, it.y0, it.s, w) : '' });
@@ -333,8 +352,15 @@
       if (l && near(t.y, l) <= 2.2 * s0) l.ex.push({ k: 'tx', t: t.str.trim(), x: t.x, y: t.y, s: t.s, w: t.w, col: smp ? smp(t.pg, t.x + t.w / 2, t.y0, t.s, t.w) : '' });
     }
     for (const c of chordTok) {
-      const l = nearest(c.y);
-      if (l && near(c.y, l) <= 1.8 * s0) (l.chords = l.chords || []).push(c);
+      let inside = null, up = null, upD = Infinity, dn = null, dnD = Infinity;
+      for (const l of lines) {
+        if (c.y > l.yTop) { const d = c.y - l.yTop; if (d < upD) { upD = d; up = l } }        // Akkord steht über dieser Zeile
+        else if (c.y < l.yBot) { const d = l.yBot - c.y; if (d < dnD) { dnD = d; dn = l } }  // Akkord steht darunter
+        else inside = l;
+      }
+      // Akkorde stehen meist über ihren Griffen: die Zeile darunter bekommt den Vorzug, auch wenn die Zeile darüber etwas näher ist
+      const l = inside || (up && upD <= 2.6 * s0 && (!dn || upD <= dnD + s0) ? up : (dn && dnD <= 2.6 * s0 ? dn : null));
+      if (l) (l.chords = l.chords || []).push(c);
     }
     // Koordinaten in em (Ziffernhöhe = 1 em) umrechnen
     let X0 = Infinity;
@@ -1026,8 +1052,10 @@
         const lab = ST.tiles.map(t => ST.blocks[t.b].label || '•').join(' ');
         const bad = ST.tiles.reduce((a, t) => a + t.bad.length, 0);
         const un = ST.unplayed.map(i => ST.blocks[i].label || '•').join(' ');
+        const othN = ST.blocks.map(b => ({ l: b.label || '•', n: b.cells.filter(c => c.oth).length })).filter(o => o.n);
+        const oth = othN.length ? ' · nur andere Stimme (ausgenommen): ' + othN.map(o => o.l + ' ' + o.n).join(', ') : '';
         report = ST.coverage >= 0.5
-          ? 'Zettel erkannt: ' + lab + ' · ' + Math.round(ST.coverage * 100) + (akMode ? ' % der Akkordwechsel' : ' % der Noten') + (bad ? ' · ' + bad + ' Abweichung' + (bad > 1 ? 'en' : '') + ' (Zahlen weichen von der MXL ab)' : '') + (un ? ' · nur angezeigt (kein Cursor): ' + un : '')
+          ? 'Zettel erkannt: ' + lab + ' · ' + Math.round(ST.coverage * 100) + (akMode ? ' % der Akkordwechsel' : ' % der Noten') + (bad ? ' · ' + bad + ' Abweichung' + (bad > 1 ? 'en' : '') + ' (Zahlen weichen von der MXL ab)' : '') + oth + (un ? ' · nur angezeigt (kein Cursor): ' + un : '')
           : 'Zettel passt nicht zu diesem Lied (' + Math.round(ST.coverage * 100) + ' % erkannt).';
         if (ST.coverage >= 0.5 && bad) console.warn('Zettel-Abweichungen (Takt):', ST.tiles.flatMap(t => t.bad.map(i => ST.meas[i])));
       }

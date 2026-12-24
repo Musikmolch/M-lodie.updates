@@ -538,7 +538,16 @@
       } else if (D[k][m] === D[k][m - 1] + 1) { map[m - 1] = Math.max(0, k - 1); bad.push(i + m - 1); m-- }
       else k--;
     }
-    return { map, bad, cost: D[L][M] };
+    // Einzelschritte: m = passt, s = anderer Griff, i = Ton ohne Zelle, d = Zelle ohne Ton
+    const ops = [];
+    let kk = L, mm = M;
+    while (kk > 0 || mm > 0) {
+      if (kk > 0 && mm > 0 && D[kk][mm] === D[kk - 1][mm - 1] + (eq(seq[kk - 1], G[i + mm - 1]) ? 0 : 1)) { ops.push({ t: eq(seq[kk - 1], G[i + mm - 1]) ? 'm' : 's', n: i + mm - 1, k: kk - 1 }); kk--; mm-- }
+      else if (mm > 0 && D[kk][mm] === D[kk][mm - 1] + 1) { ops.push({ t: 'i', n: i + mm - 1, k: Math.max(0, kk - 1) }); mm-- }
+      else { ops.push({ t: 'd', n: -1, k: kk - 1 }); kk-- }
+    }
+    ops.reverse();
+    return { map, bad, cost: D[L][M], ops };
   }
 
   // G: Griffe der Melodie ('23','0',… oder '?')  blocks: expandierte Blöcke
@@ -634,21 +643,24 @@
 
   // forced: fertige Aufteilung [{b, start, end}] (z. B. von einer anderen Stimme übernommen) statt selbst zu suchen
   function bind(G, sheet, excl, forced) {
-    const blocks = sheet.blocks.map(b => expand(b, excl));
-    let tiles = null;
+    const blocks = sheet.blocks.map(b => expand({ ...b }, excl));       // Kopien: so bleiben andere Auswertungen unberührt
+    let tiles = null, mode = 'auto';
     if (forced && forced.length) {
+      mode = 'forced';
       tiles = forced.map(t => ({ b: t.b, start: t.start, end: t.end, cost: trace(blocks[t.b].seq, G, t.start, t.end).cost }));
     }
-    if (!tiles) tiles = sheet.order ? tileOrdered(G, blocks, sheet.order) : null;
+    if (!tiles) { tiles = sheet.order ? tileOrdered(G, blocks, sheet.order) : null; if (tiles) mode = 'order' }
     if (tiles && G.length && tiles.reduce((a, t) => a + t.end - t.start, 0) / G.length < 0.5) tiles = null;
-    if (!tiles) tiles = tile(G, blocks);
+    if (!tiles) { tiles = tile(G, blocks); mode = 'auto' }
     const nm = new Array(G.length).fill(null), first = [], occ = {};
     tiles.forEach((t, ti) => {
       const blk = blocks[t.b];
       occ[blk.label] = (occ[blk.label] || 0) + 1;
       t.occ = occ[blk.label];
-      const { map, bad } = trace(blk.seq, G, t.start, t.end);
-      t.bad = bad;
+      const { map, bad, ops } = trace(blk.seq, G, t.start, t.end);
+      t.bad = bad; t.ops = ops; t.gs = t.start; t.ge = t.end;
+      blk.dbg = blk.dbg || {};
+      ops.forEach(o => { if (o.t === 's') blk.dbg[blk.exp[o.k]] = 'bad'; else if (o.t === 'd' && !blk.dbg[blk.exp[o.k]]) blk.dbg[blk.exp[o.k]] = 'miss'; else if (o.t === 'i' && !blk.dbg[blk.exp[o.k]]) blk.dbg[blk.exp[o.k]] = 'gap' });
       const f = {};
       map.forEach((e, q) => {
         const c = blk.exp[e];
@@ -666,7 +678,7 @@
     const fi = nm.find(x => x);
     for (let i = 0; i < G.length && !fw[i]; i++) fw[i] = fi ? { ...fi, pre: 1 } : null;
     const played = new Set(tiles.map(t => t.b));
-    return { blocks, tiles, nm: fw, first, coverage: G.length ? cov / G.length : 0, unplayed: blocks.map((b, i) => i).filter(i => !played.has(i)) };
+    return { mode, G, blocks, tiles, nm: fw, first, coverage: G.length ? cov / G.length : 0, unplayed: blocks.map((b, i) => i).filter(i => !played.has(i)) };
   }
 
   /* ---------- 3. Anzeige: ganzer Zettel ---------- */
@@ -741,7 +753,7 @@
   const COL = { A: '#2e8b3a', B: '#e67e22', C: '#1aa3d9', D: '#8e5bd0', E: '#c2185b', I: '#8e5bd0', S: '#c2185b' };
   const colOf = l => COL[(l || 'A')[0].toUpperCase()] || '#6b6450';
   const colB = b => b.frame || (b.label ? colOf(b.label) : '#333');
-  let ST = null, SHEETS = null, report = '', boundKey = '', boundBars = 0;
+  let ST = null, SHEETS = null, report = '', boundKey = '', boundBars = 0, LOADED = [], TRIED = [];
   // Loop auf den Ton genau: {a, b} in Schlägen (Start des ersten bis Ende des letzten gewählten Tons). null = Loop nach Takten (App)
   let LPT = null, firing = false;
   const mOf = t => { let i = 0; const m = S.ms; while (i < m.length - 2 && t >= m[i + 1] - 1e-6) i++; return i + 1 };
@@ -754,7 +766,7 @@
       l.cells.forEach(c => {
         const cell = b.cells[n];
         if (cell.mk || cell.cnt) h += `<span class="zm" style="left:${c.xe}em;top:${c.ye}em;transform:translateX(-50%)">${esc(c.g)}</span>`;
-        else h += `<span class="zc${cell.ch ? ' ch' : ''}${cell.dis ? ' ng' : ''}${cell.oth ? ' oth' : ''}"${cell.dis ? '' : ` data-c="${n}"`} style="left:${c.xe}em;top:${c.ye}em;height:${c.hh}em${c.wch ? ';width:' + c.wch + 'em' : ''}${c.col ? ';color:' + c.col : ''}">${c.ds.map(d => `<b style="top:${d.y}em;font-size:${d.f}em">${esc(d.t)}</b>`).join('')}${c.ul ? `<i class="zu" style="top:${c.ul.y}em;height:${c.ul.t}em;width:${c.ul.w}em;background:${c.ul.col || 'currentColor'}"></i>` : ''}</span>`;
+        else h += `<span class="zc${cell.ch ? ' ch' : ''}${cell.dis ? ' ng' : ''}${cell.oth ? ' oth' : ''}"${cell.dis ? '' : ` data-c="${n}"`}${b.dbg && b.dbg[n] ? ` data-dbg="${b.dbg[n]}"` : ''} style="left:${c.xe}em;top:${c.ye}em;height:${c.hh}em${c.wch ? ';width:' + c.wch + 'em' : ''}${c.col ? ';color:' + c.col : ''}">${c.ds.map(d => `<b style="top:${d.y}em;font-size:${d.f}em">${esc(d.t)}</b>`).join('')}${c.ul ? `<i class="zu" style="top:${c.ul.y}em;height:${c.ul.t}em;width:${c.ul.w}em;background:${c.ul.col || 'currentColor'}"></i>` : ''}</span>`;
         // left/top in em beziehen sich auf die eigene Schriftgröße des Elements -> durch die Größe teilen
         c.marks.forEach(m => { h += `<span class="zs${m.ul ? ' u' : ''}${m.above ? ' cn' : ''}" style="left:${r3(m.xe / m.fe)}em;top:${r3(m.ye / m.fe)}em;font-size:${m.fe}em${m.col ? ';color:' + m.col : ''}">${esc(m.t)}</span>` });
         n++;
@@ -928,7 +940,7 @@
           const l = ST.blocks[t.b].label;
           return `<span class="zchip" data-t="${i}" style="--zc:${colB(ST.blocks[t.b])}">${esc(l) || '•'}</span>`;
         }).join('') + '<span class="zloop" hidden></span><span class="zinfo"></span>';
-        cont.innerHTML = ST.blocks.map((b, i) => `<div class="zbw" data-b="${i}">${b.html || (b.html = blockHTML(b))}</div>`).join('');
+        cont.innerHTML = ST.blocks.map((b, i) => `<div class="zbw${ST.unplayed.includes(i) ? ' un' : ''}" data-b="${i}">${b.html || (b.html = blockHTML(b))}</div>`).join('');
         barKey = boundBars; curEl = nxEl = actEl = lineEl = null; lastKey = ''; first = true; ty = 0; pend = null; lpPaint = ''; apply();
       }
       return true;
@@ -989,10 +1001,10 @@
     const vk = vkey(name);
     return sheet.voices && sheet.voices.length > 1 ? (vk.startsWith('bariton') ? new Set(['b']) : vk.startsWith('sopran') ? new Set(['r']) : null) : null;
   }
-  function refTiling(sheet, runs) {
+  function refTiling(sheet, runs, selMel, selIdx) {
     try {
       const rank = n => /^bariton/i.test(n) ? 0 : /^sopran/i.test(n) ? 1 : 9;
-      const cands = S.parts.map((p, i) => ({ p, i })).filter(({ p, i }) => i !== S.sel && p.ev && p.ev.length && rank(String(p.name).trim()) < 9 && pick(p.name))
+      const cands = S.parts.map((p, i) => ({ p, i })).filter(({ p, i }) => i !== selIdx && p.ev && p.ev.length && rank(String(p.name).trim()) < 9 && pick(p.name))
         .sort((a, b) => rank(String(a.p.name).trim()) - rank(String(b.p.name).trim()));
       for (const { p } of cands) {
         const ins = /^sopran/i.test(String(p.name).trim()) ? 'sop' : 'bar', off = ins === 'sop' ? 12 : 0, tab = (P.g && P.g[ins]) || DEF;
@@ -1010,13 +1022,48 @@
           seen[lab] = (seen[lab] || 0) + 1;
           const t0 = mel[t.start].s, t1 = k + 1 < R.tiles.length ? mel[R.tiles[k + 1].start].s : Infinity;
           const rs = [];
-          runs.start.forEach((e, r) => { const s = S.mel[e].s; if (s >= t0 - 1e-6 && s < t1 - 1e-6) rs.push(r) });
+          runs.start.forEach((e, r) => { const s = selMel[e].s; if (s >= t0 - 1e-6 && s < t1 - 1e-6) rs.push(r) });
           if (rs.length) forced.push({ b: L[Math.min(seen[lab], L.length) - 1], start: rs[0], end: rs[rs.length - 1] + 1 });
         });
-        if (ok && forced.length) return forced;
+        if (ok && forced.length) { forced.ref = String(p.name).trim(); return forced }
       }
     } catch (e) { console.warn('Zettel: Aufteilung der anderen Stimme nicht nutzbar', e) }
     return null;
+  }
+
+  // Eine Stimme für den Abgleich vorbereiten: Zettel, Töne bzw. Akkordfolge, Griffe
+  function prep(i) {
+    const p = S.parts[i], name = String((p && p.name) || '').trim(), sheet = pick(name), sel = i === S.sel, akMode = vkey(name).startsWith('akkord');
+    const o = { i, name, sheet, akMode, sel };
+    if (!sheet) return o;
+    let mel;
+    if (sel) mel = S.mel;
+    else if (akMode) { try { mel = (chordsOf(p) || []).filter(n => n.g) } catch (e) { mel = [] } }
+    else {
+      const ins = /^sopran/i.test(name) ? 'sop' : 'bar', off = ins === 'sop' ? 12 : 0, tab = (P.g && P.g[ins]) || DEF;
+      mel = (p.ev || []).map(e => ({ ...e })).sort((a, b) => a.s - b.s);
+      mel.forEach(n => { const k = BASE.indexOf(n.m - off); n.g = k < 0 ? undefined : tab[k] });
+    }
+    o.mel = mel;
+    o.runs = akMode ? chordRuns(mel) : null;
+    o.G = akMode ? o.runs.G : mel.map(n => (sel ? gr(n) : n.g) || '?');
+    o.excl = exclFor(sheet, name);
+    return o;
+  }
+  function build(o) {
+    const forced = o.akMode ? refTiling(o.sheet, o.runs, o.mel, o.i) : null;
+    const T = bind(o.G, o.sheet, o.excl, forced);
+    T.refName = forced && forced.ref || '';
+    if (o.akMode) {          // Akkord-Nummern wieder auf die einzelnen Anschläge der Stimme übertragen
+      const st = o.runs.start, N = o.mel.length;
+      T.nm = o.runs.runOf.map(r => T.nm[r]);
+      T.first = T.first.map(f => { const q = {}; for (const k in f) q[k] = st[f[k]]; return q });
+      T.tiles.forEach(t => { const s = t.start, e = t.end; t.start = st[s]; t.end = e < st.length ? st[e] : N; t.bad = t.bad.map(i => st[i]) });
+    }
+    T.meas = o.mel.map(n => mOf(n.s));
+    T.runStart = o.akMode ? o.runs.start : null;
+    T.akMode = o.akMode;
+    return T;
   }
 
   let memoMel = null, memoKey = '', memoRes = false;
@@ -1029,33 +1076,20 @@
       if (S.mel === memoMel && gk === memoKey) return memoRes;
       memoMel = S.mel; memoKey = gk; memoRes = false;
       if (P.zet === false) return false;
-      const sheet = pick(S.parts[S.sel] && S.parts[S.sel].name);
-      if (!sheet) { report = 'Auf dem Zettel gibt es keine Stimme „' + (S.parts[S.sel] ? S.parts[S.sel].name : '') + '“.'; hint(); return false }
-      // Stimme „Akkord“: statt der Töne zählen die Akkordwechsel (ein Eintrag je Akkord, nicht je Anschlag)
-      const akMode = vkey(S.parts[S.sel] && S.parts[S.sel].name).startsWith('akkord'), runs = akMode ? chordRuns(S.mel) : null;
-      const G = akMode ? runs.G : S.mel.map(n => gr(n) || '?');
-      // Zettel für mehrere Stimmen: Rot = nur Bariton, Blau = nur Sopran – die jeweils andere Farbe gehört nicht zu dieser Stimme
-      const vk = vkey(S.parts[S.sel] && S.parts[S.sel].name);
-      const excl = sheet.voices && sheet.voices.length > 1 ? (vk.startsWith('bariton') ? new Set(['b']) : vk.startsWith('sopran') ? new Set(['r']) : null) : null;
-      const key = sheet.voice + '|' + (akMode ? 'ak' : '') + (excl ? [...excl].join('') : '') + '|' + G.join(',');
+      const o = prep(S.sel);
+      if (!o.sheet) { report = 'Auf dem Zettel gibt es keine Stimme „' + o.name + '“.'; hint(); return false }
+      const key = o.sheet.voice + '|' + (o.akMode ? 'ak' : '') + (o.excl ? [...o.excl].join('') : '') + '|' + o.G.join(',');
       if (key !== boundKey) {
         boundKey = key;
-        ST = bind(G, sheet, excl, akMode ? refTiling(sheet, runs) : null);
-        if (akMode) {          // Akkord-Nummern wieder auf die einzelnen Anschläge der Stimme übertragen
-          const st = runs.start, N = S.mel.length;
-          ST.nm = runs.runOf.map(r => ST.nm[r]);
-          ST.first = ST.first.map(f => { const o = {}; for (const k in f) o[k] = st[f[k]]; return o });
-          ST.tiles.forEach(t => { const s = t.start, e = t.end; t.start = st[s]; t.end = e < st.length ? st[e] : N; t.bad = t.bad.map(i => st[i]) });
-        }
-        ST.meas = S.mel.map(n => mOf(n.s));
+        ST = build(o);
         boundBars++;
         const lab = ST.tiles.map(t => ST.blocks[t.b].label || '•').join(' ');
         const bad = ST.tiles.reduce((a, t) => a + t.bad.length, 0);
         const un = ST.unplayed.map(i => ST.blocks[i].label || '•').join(' ');
-        const othN = ST.blocks.map(b => ({ l: b.label || '•', n: b.cells.filter(c => c.oth).length })).filter(o => o.n);
-        const oth = othN.length ? ' · nur andere Stimme (ausgenommen): ' + othN.map(o => o.l + ' ' + o.n).join(', ') : '';
+        const othN = ST.blocks.map(b => ({ l: b.label || '•', n: b.cells.filter(c => c.oth).length })).filter(x => x.n);
+        const oth = othN.length ? ' · nur andere Stimme (ausgenommen): ' + othN.map(x => x.l + ' ' + x.n).join(', ') : '';
         report = ST.coverage >= 0.5
-          ? 'Zettel erkannt: ' + lab + ' · ' + Math.round(ST.coverage * 100) + (akMode ? ' % der Akkordwechsel' : ' % der Noten') + (bad ? ' · ' + bad + ' Abweichung' + (bad > 1 ? 'en' : '') + ' (Zahlen weichen von der MXL ab)' : '') + oth + (un ? ' · nur angezeigt (kein Cursor): ' + un : '')
+          ? 'Zettel erkannt: ' + lab + ' · ' + Math.round(ST.coverage * 100) + (o.akMode ? ' % der Akkordwechsel' : ' % der Noten') + (bad ? ' · ' + bad + ' Abweichung' + (bad > 1 ? 'en' : '') + ' (Zahlen weichen von der MXL ab)' : '') + oth + (un ? ' · nur angezeigt (kein Cursor): ' + un : '')
           : 'Zettel passt nicht zu diesem Lied (' + Math.round(ST.coverage * 100) + ' % erkannt).';
         if (ST.coverage >= 0.5 && bad) console.warn('Zettel-Abweichungen (Takt):', ST.tiles.flatMap(t => t.bad.map(i => ST.meas[i])));
       }
@@ -1098,6 +1132,7 @@
     API.hide(); VN.reset(); VL.reset(); hint();
     const lh = document.getElementById('lscore'); lh && lh.classList.remove('lz');
     ['zsw', 'lzt'].forEach(i => { const e = document.getElementById(i); if (e) e.hidden = true });
+    const dgb = document.getElementById('zdgb'); if (dgb) dgb.remove();
   };
   API.ok = () => !!SHEETS && SHEETS.length > 0;
   // genauer Loop (nur wenn der Loop-Schalter an ist) – wird vom Abspielcode der App gelesen
@@ -1144,18 +1179,21 @@
     });
     return [...new Set(out)];
   }
-  API.cands = cands; API.vkey = vkey; API.pick = n => pick(n);
+  API.cands = cands; API.vkey = vkey; API.pick = n => pick(n); API.report = () => buildReport(); API.openDiag = () => openDiag(); API.ensureDiagBtn = () => ensureDiagBtn();
 
   API.load = async function (e0, file) {
     API.reset();
+    LOADED = []; TRIED = [];
     const all = [], seen = new Set();
     for (const f of cands(e0, file, typeof S !== 'undefined' ? S.parts : [])) {
+      TRIED.push(f);
       try {
         const r = await fetch('songs/' + f, { cache: 'no-cache' });
         if (!r.ok) continue;
         if (/html/i.test(r.headers.get('content-type') || '')) continue;
         const pgs = await readPdf(await r.arrayBuffer()), shs = parseSheets(pgs);
         pgs.sample = null;
+        LOADED.push({ file: f, voices: shs.map(s => s.voice) });
         for (const sh of shs) {
           const ks = sh.voices && sh.voices.length ? sh.voices : [sh.voice.toLowerCase()];
           if (ks.every(k => seen.has(k))) continue;
@@ -1166,6 +1204,7 @@
     if (all.length) {
       SHEETS = all;
       ['zsw', 'lzt'].forEach(i => { const e = document.getElementById(i); if (e) e.hidden = false });
+      ensureDiagBtn();
       syncToggles();
       return true;
     }
@@ -1191,6 +1230,228 @@
     if (zt) zt.onchange = () => setZet(zt.checked);
     if (lz) lz.onclick = () => setZet(P.zet === false);
     syncToggles();
+  }
+
+  /* ---------- 4. Zettel-Prüfung (Entwicklersicht in den Optionen) ---------- */
+  const KN = ['C', 'C#', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B'];
+  const keyName = k => { const m = /^(\d+)(m?)$/.exec(String(k)); return m ? KN[+m[1]] + m[2] : String(k) };
+  const PERC = /trommel|schlagzeug|hi-?hat|tamburin|percussion|drum|becken|snare/i;
+
+  function cellWhere(blk, k) {
+    const c = blk.cells[blk.exp[Math.max(0, Math.min(k, blk.exp.length - 1))]];
+    return c ? 'Block ' + (blk.label || '•') + ', Zeile ' + (c.li + 1) + ', Zelle ' + (c.ci + 1) : '?';
+  }
+  function sheetSummary(s) {
+    return s.blocks.map(b => {
+      const cells = b.lines.flatMap(l => l.cells), n = f => cells.filter(f).length;
+      return {
+        label: b.label || '•', lines: b.lines.length, grips: cells.filter(c => !c.ch && c.g !== '#' && c.g !== 'x').length, chords: n(c => c.ch),
+        rep: n(c => c.rep > 1), ul: n(c => c.ul), red: n(c => c.cls === 'r'), blue: n(c => c.cls === 'b'),
+        texts: b.lines.reduce((a, l) => a + l.extras.filter(e => e.k === 'tx').length, 0), frame: b.frame || ''
+      };
+    });
+  }
+  const bDesc = b => b.lines + ' Zeilen, ' + b.grips + ' Griffe' + (b.chords ? ', ' + b.chords + ' Akkorde' : '') + (b.rep ? ', ' + b.rep + ' mit Wiederholungszahl' : '') + (b.ul ? ', ' + b.ul + ' unterstrichen' : '') + (b.red ? ', ' + b.red + ' rot' : '') + (b.blue ? ', ' + b.blue + ' blau' : '') + (b.texts ? ', ' + b.texts + ' Texte' : '');
+
+  // Gegenüberstellung: Zettel-Zellen und MXL-Töne untereinander, nur die Umgebung der Abweichungen
+  function diffRows(ops, seq, o, fmt) {
+    const badIdx = ops.map((q, i) => q.t === 'm' ? -1 : i).filter(i => i >= 0);
+    if (!badIdx.length) return null;
+    const keep = new Set();
+    badIdx.forEach(i => { for (let d = -4; d <= 4; d++) keep.add(i + d) });
+    const A = [], B = [], F = [];
+    let prev = -2;
+    ops.forEach((q, i) => {
+      if (!keep.has(i)) return;
+      if (i !== prev + 1) { A.push('…'); B.push('…'); F.push('g') }
+      prev = i;
+      A.push(q.t === 'i' ? '·' : fmt(seq[q.k])); B.push(q.t === 'd' ? '·' : fmt(o.G[q.n])); F.push(q.t);
+    });
+    return { A, B, F };
+  }
+
+  function buildReport() {
+    const T = [], Hh = [];
+    const head = s => { T.push('', '=== ' + s + ' ==='); Hh.push('<h3>' + esc(s) + '</h3>') };
+    const sub = s => { T.push('', '— ' + s); Hh.push('<h4>' + esc(s) + '</h4>') };
+    const mark = c => c === 'bad' ? '✗ ' : c === 'warn' ? '! ' : c === 'ok' ? '✓ ' : '';
+    const line = (s, cls) => { T.push((mark(cls) || '  ') + s); Hh.push('<div class="zdl ' + (cls || '') + '">' + mark(cls) + esc(s) + '</div>') };
+    const raw = (text, html) => { T.push(text); Hh.push(html) };
+    try {
+      head('Überblick');
+      line('Gesucht: ' + (TRIED.length ? TRIED.join(' | ') : '–'));
+      if (!LOADED.length) line('Keine Zettel-PDF gefunden. Der Name muss „<Name der MXL>.pdf“ oder „<Name der MXL> <Stimme>.pdf“ lauten (oder in index.json bei „zettel“ stehen).', 'bad');
+      LOADED.forEach(f => line('Gefunden: ' + f.file + ' → Zettel für: ' + (f.voices.join(', ') || '(keinen Zettel erkannt)'), f.voices.length ? 'ok' : 'bad'));
+      line('Stimmen der MXL: ' + S.parts.map(p => p.name).join(', '));
+      line('Gewählte Stimme in der App: ' + (S.parts[S.sel] ? S.parts[S.sel].name : '–'));
+
+      head('Gefundene Zettel');
+      (SHEETS || []).forEach(s => {
+        sub('Zettel „' + s.voice + '“ (gilt für: ' + s.voices.join(' und ') + ')');
+        line('Ablaufzeile: ' + (s.order ? s.order.join('-') : 'nicht gefunden'), s.order ? 'ok' : '');
+        const info = sheetSummary(s), labels = s.blocks.map(b => b.label);
+        if (s.order) {
+          const unk = [...new Set(s.order.filter(l => !labels.includes(l)))];
+          if (unk.length) line('In der Ablaufzeile steht ein Block, den es auf dem Zettel nicht gibt: ' + unk.join(', '), 'bad');
+          const nm = [...new Set(labels.filter(l => l && !s.order.includes(l)))];
+          if (nm.length) line('Diese Blöcke kommen in der Ablaufzeile nicht vor: ' + nm.join(', '), 'warn');
+        }
+        const dup = labels.filter((l, i) => labels.indexOf(l) !== i);
+        if (dup.length) line('Mehrfach vorhandene Blocknamen (werden der Reihe nach zugeordnet): ' + [...new Set(dup)].join(', '));
+        info.forEach(b => raw('  Block ' + b.label + ': ' + bDesc(b), '<div class="zdl"><span class="zdsw" style="background:' + esc(b.frame || '#888') + '"></span>Block <b>' + esc(b.label) + '</b>: ' + esc(bDesc(b)) + '</div>'));
+      });
+
+      head('Abgleich mit der MXL, Stimme für Stimme');
+      S.parts.forEach((p, i) => {
+        const nm = String(p.name || '').trim();
+        if (PERC.test(nm)) return;
+        const o = prep(i);
+        if (!o.sheet) {
+          if (/sopran|bariton|akkord/i.test(nm)) { sub('Stimme „' + nm + '“'); line('Kein Zettel für diese Stimme gefunden (vorhandene Zettel-Köpfe: ' + (SHEETS || []).map(s => s.voice).join(', ') + ').', 'warn') }
+          return;
+        }
+        sub('Stimme „' + nm + '“ ↔ Zettel „' + o.sheet.voice + '“' + (i === S.sel ? '   (gerade gewählt)' : ''));
+        let Tt;
+        try { Tt = build(o) } catch (e) { line('Fehler beim Abgleich: ' + e, 'bad'); return }
+        const unit = o.akMode ? 'Akkordwechsel' : 'Töne', N = o.G.length, fmt = k => o.akMode ? keyName(k) : k;
+        const ms = g => Tt.meas[Tt.runStart ? Tt.runStart[Math.max(0, Math.min(g, Tt.runStart.length - 1))] : Math.max(0, Math.min(g, Tt.meas.length - 1))];
+        line(Tt.mode === 'forced' ? 'Aufteilung: übernommen von Stimme „' + Tt.refName + '“ (gleiche Blöcke zur gleichen Zeit)' : Tt.mode === 'order' ? 'Aufteilung: nach der Ablaufzeile des Zettels' : 'Aufteilung: automatisch gesucht' + (o.sheet.order ? ' (Ablaufzeile gefunden, passte aber nicht zur MXL)' : ' (keine Ablaufzeile gefunden)'), Tt.mode === 'auto' && o.sheet.order ? 'warn' : '');
+        const covN = Tt.tiles.reduce((a, t) => a + (t.ge - t.gs), 0);
+        line('Abdeckung: ' + Math.round(Tt.coverage * 100) + ' % (' + covN + ' von ' + N + ' ' + unit + ')', Tt.coverage >= 0.999 ? 'ok' : Tt.coverage >= 0.5 ? 'warn' : 'bad');
+        if (o.excl) {
+          const x = Tt.blocks.map(b => ({ l: b.label || '•', n: b.cells.filter(c => c.oth).length })).filter(q => q.n);
+          line('Zahlen der anderen Stimme (' + (o.excl.has('r') ? 'rot' : 'blau') + ') werden übersprungen: ' + (x.length ? x.map(q => q.l + ' ' + q.n).join(', ') : 'keine'));
+        }
+        if (Tt.unplayed.length) line('Blöcke ohne Cursor (kommen in der MXL dieser Stimme nicht vor): ' + Tt.unplayed.map(k => Tt.blocks[k].label || '•').join(', '), 'warn');
+        raw('  Reihenfolge: ' + Tt.tiles.map(t => Tt.blocks[t.b].label || '•').join(' '), '<div class="zdl">Reihenfolge: ' + Tt.tiles.map(t => '<span class="zdch" style="border-color:' + esc(colB(Tt.blocks[t.b])) + '">' + esc(Tt.blocks[t.b].label || '•') + '</span>').join('') + '</div>');
+        let nbad = 0;
+        Tt.tiles.forEach((t, k) => {
+          const blk = Tt.blocks[t.b], dev = t.ops.filter(q => q.t !== 'm').length, txt = (k + 1) + '. ' + (blk.label || '•') + ' · Takte ' + ms(t.gs) + '–' + ms(t.ge - 1) + ' · ' + blk.seq.length + ' Zellen / ' + (t.ge - t.gs) + ' ' + unit + (dev ? ' · ' + dev + ' Abweichung' + (dev > 1 ? 'en' : '') : ' · passt');
+          nbad += dev;
+          raw('  ' + txt, '<div class="zdl ' + (dev ? 'warn' : 'ok') + '">' + esc(txt) + '</div>');
+        });
+        // Abweichungen im Einzelnen
+        const items = [];
+        Tt.tiles.forEach((t, k) => {
+          const blk = Tt.blocks[t.b], seq = blk.seq, ops = t.ops;
+          let q = 0;
+          while (q < ops.length) {
+            const op = ops[q];
+            if (op.t === 'm') { q++; continue }
+            let e = q;
+            while (e + 1 < ops.length && ops[e + 1].t === op.t) e++;
+            const run = ops.slice(q, e + 1);
+            const near = (() => { for (let x = q; x >= 0; x--) if (ops[x].n >= 0) return ops[x].n; for (let x = e; x < ops.length; x++) if (ops[x].n >= 0) return ops[x].n; return t.gs })();
+            let msg;
+            if (op.t === 's') msg = 'Takt ' + ms(op.n) + ': MXL spielt ' + run.map(r => fmt(o.G[r.n])).join(' ') + ', auf dem Zettel steht ' + run.map(r => fmt(seq[r.k])).join(' ') + ' (' + cellWhere(blk, op.k) + ')';
+            else if (op.t === 'i') msg = 'Takt ' + ms(op.n) + (run.length > 1 && ms(run[run.length - 1].n) !== ms(op.n) ? '–' + ms(run[run.length - 1].n) : '') + ': MXL hat ' + run.length + ' ' + (run.length > 1 ? unit : o.akMode ? 'Akkordwechsel' : 'Ton') + ' (' + run.map(r => fmt(o.G[r.n])).join(' ') + '), die auf dem Zettel fehlen (nach ' + cellWhere(blk, op.k) + ')';
+            else msg = 'Zettel hat ' + run.length + ' Zelle' + (run.length > 1 ? 'n' : '') + ' (' + run.map(r => fmt(seq[r.k])).join(' ') + ') ohne passenden ' + (o.akMode ? 'Akkordwechsel' : 'Ton') + ' in der MXL (' + cellWhere(blk, op.k) + ', um Takt ' + ms(near) + ')';
+            items.push({ k, t: op.t, msg });
+            q = e + 1;
+          }
+        });
+        if (items.length) {
+          sub('Abweichungen (' + nbad + ')');
+          items.slice(0, 40).forEach(x => line('Durchgang ' + (x.k + 1) + ' · ' + x.msg, x.t === 's' ? 'bad' : 'warn'));
+          if (items.length > 40) line('… und ' + (items.length - 40) + ' weitere');
+          Tt.tiles.forEach((t, k) => {
+            const d = diffRows(t.ops, Tt.blocks[t.b].seq, o, fmt);
+            if (!d) return;
+            const w = d.A.map((a, x) => Math.max(a.length, d.B[x].length)), pad = (a, x) => a + ' '.repeat(w[x] - a.length);
+            raw('  Durchgang ' + (k + 1) + ' (' + (Tt.blocks[t.b].label || '•') + ')\n    Zettel: ' + d.A.map(pad).join(' ') + '\n    MXL:    ' + d.B.map(pad).join(' ') + '\n            ' + d.F.map((f, x) => (f === 'm' || f === 'g' ? ' ' : '^') + ' '.repeat(w[x])).join(''),
+              '<div class="zdd"><div class="zdd-h">Durchgang ' + (k + 1) + ' (' + esc(Tt.blocks[t.b].label || '•') + ')</div><div class="zdd-r"><span class="zdd-l">Zettel</span>' + d.A.map((a, x) => '<span class="zdt ' + d.F[x] + '">' + esc(a) + '</span>').join('') + '</div><div class="zdd-r"><span class="zdd-l">MXL</span>' + d.B.map((a, x) => '<span class="zdt ' + d.F[x] + '">' + esc(a) + '</span>').join('') + '</div></div>');
+          });
+        } else line('Keine Abweichungen zwischen Zettel und MXL.', 'ok');
+        // Nicht zugeordnete Töne
+        const cov = new Array(N).fill(false);
+        Tt.tiles.forEach(t => { for (let x = t.gs; x < t.ge; x++) cov[x] = true });
+        const gaps = [];
+        for (let x = 0; x < N;) { if (cov[x]) { x++; continue } let y = x; while (y < N && !cov[y]) y++; gaps.push([x, y]); x = y }
+        if (gaps.length) {
+          sub('Nicht zugeordnet');
+          gaps.slice(0, 20).forEach(([a, b]) => line('Takt ' + ms(a) + (ms(b - 1) !== ms(a) ? '–' + ms(b - 1) : '') + ': ' + (b - a) + ' ' + unit + ' gehören zu keinem Block des Zettels', 'warn'));
+        }
+      });
+    } catch (e) { line('Die Prüfung ist abgebrochen: ' + e, 'bad') }
+    return { text: T.join('\n'), html: Hh.join('') };
+  }
+
+  const HELP = '<details class="zdhelp"><summary>So liest du die Prüfung / Regeln für Zettel</summary><div>' +
+    '<p><b>Ablage:</b> PDF in <code>songs/</code>, Name <code>&lt;Name der MXL&gt;.pdf</code> oder <code>&lt;Name der MXL&gt; &lt;Stimme&gt;.pdf</code>; sonst in <code>index.json</code> bei „zettel“ eintragen.</p>' +
+    '<p><b>Kopf:</b> Stimme(n) so schreiben, wie sie in der MXL heißen: „Sopran“, „Bariton 1“ (= Bariton), „Bariton 2“, „Akkord“, bei gemeinsamen Zetteln „Sopran/Bariton 1“. Rot = nur Bariton, Blau = nur Sopran (nur bei gemeinsamen Zetteln, nur bei Schriftfarbe).</p>' +
+    '<p><b>Blöcke:</b> Blockname (A, B1, I …) ganz links neben dem Block. Ablaufzeile oben als Blocknamen mit Bindestrich: <code>I-A-B1-I-A-B2</code>. Ohne Blocknamen wird der ganze Zettel als ein Block gelesen.</p>' +
+    '<p><b>Zeichen:</b> <code>#…#</code> = Abschnitt wiederholen (zweimal; <code>#3x</code> = dreimal). Kleine Zahl über einem Griff = so oft wird er gespielt. Striche, Punkte und kleine Zahlen unter dem Griff sind nur Anzeige. Punkte am Zeilenende = Pause.</p>' +
+    '<p><b>Meldungen:</b> ✗ „MXL spielt X, Zettel steht Y“ = falscher Griff auf dem Zettel (oder falscher Ton in der MXL). ! „fehlen auf dem Zettel“ = Töne der MXL sind nicht aufgeschrieben. ! „Zelle ohne Ton“ = auf dem Zettel steht etwas, das die MXL nicht spielt. Mit „Abweichungen im Zettel markieren“ siehst du die Stellen direkt im Zettel (rot = falscher Griff, blau gestrichelt = Zelle ohne Ton, gelb gepunktet = nach dieser Zelle fehlen Töne auf dem Zettel).</p>' +
+    '</div></details>';
+  function openDiag() {
+    let m = document.getElementById('zdg');
+    if (!m) { m = document.createElement('div'); m.id = 'zdg'; document.body.appendChild(m) }
+    m.innerHTML = '<div class="zdp"><div class="zdhd"><b>🔧 Zettel-Prüfung</b><span class="zdsp"></span><label class="zdm"><input type="checkbox" id="zdm"' + (P.zdbg ? ' checked' : '') + '> Abweichungen im Zettel markieren</label><button type="button" id="zdc">Text kopieren</button><button type="button" id="zdx">Schließen</button></div><div class="zdbd">Wird berechnet …</div></div>';
+    m.style.display = 'block';
+    document.getElementById('zdx').onclick = () => { m.style.display = 'none' };
+    document.getElementById('zdm').onchange = e => setDbg(e.target.checked);
+    setTimeout(() => {
+      const r = buildReport();
+      m.querySelector('.zdbd').innerHTML = HELP + r.html;
+      document.getElementById('zdc').onclick = () => {
+        const done = () => { const b = document.getElementById('zdc'); b.textContent = 'Kopiert ✓'; setTimeout(() => { b.textContent = 'Text kopieren' }, 1800) };
+        if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(r.text).then(done, () => fallbackCopy(r.text, done));
+        else fallbackCopy(r.text, done);
+      };
+    }, 30);
+  }
+  function fallbackCopy(t, done) {
+    const a = document.createElement('textarea');
+    a.value = t; a.style.cssText = 'position:fixed;left:-9999px;top:0';
+    document.body.appendChild(a); a.select();
+    try { document.execCommand('copy'); done() } catch (e) { }
+    a.remove();
+  }
+  function setDbg(v) { P.zdbg = !!v; save(); document.body.classList.toggle('zdbg', !!v) }
+  function ensureDiagBtn() {
+    const sw = document.getElementById('zsw');
+    if (!sw || document.getElementById('zdgb')) return;
+    const b = document.createElement('button');
+    b.id = 'zdgb'; b.type = 'button'; b.textContent = '🔧 Zettel-Prüfung (Entwicklersicht)'; b.style.cssText = 'margin:0 0 .7rem';
+    b.onclick = openDiag;
+    sw.insertAdjacentElement('afterend', b);
+  }
+  if (typeof document !== 'undefined') {
+    const css2 = document.createElement('style');
+    css2.textContent = `
+#zdg{display:none;position:fixed;inset:0;z-index:10000;background:#0b1220;color:#e8eef9;overflow:auto;font:14px/1.45 system-ui;-webkit-text-size-adjust:100%;color-scheme:dark}
+#zdg .zdp{max-width:920px;margin:0 auto;padding:.6rem .8rem 3rem}
+#zdg .zdhd{position:sticky;top:0;display:flex;gap:.5rem;align-items:center;flex-wrap:wrap;padding:.5rem 0;background:#0b1220;border-bottom:1px solid #263248;z-index:2}
+#zdg .zdsp{flex:1}
+#zdg button{min-height:0!important;padding:.35rem .7rem!important;font-size:.85rem!important}
+#zdg .zdm{font-size:.82rem;color:#c9d6ea}
+#zdg .zdhelp{margin:.6rem 0;padding:.4rem .6rem;background:#111b2e;border-radius:8px;color:#c9d6ea}
+#zdg .zdhelp summary{cursor:pointer;font-weight:700;color:#9fd0ff}
+#zdg .zdhelp p{margin:.45rem 0}
+#zdg code{background:#1b2740;padding:0 .25rem;border-radius:4px}
+#zdg h3{margin:1.2rem 0 .3rem;font-size:1.05rem;color:#ffd77a}
+#zdg h4{margin:.9rem 0 .25rem;font-size:.95rem;color:#9fd0ff}
+#zdg .zdl{padding:.12rem 0;color:#dbe5f5;word-break:break-word}
+#zdg .zdl.ok{color:#7ee2a0}
+#zdg .zdl.warn{color:#ffcf66}
+#zdg .zdl.bad{color:#ff8a8a}
+#zdg .zdsw{display:inline-block;width:.8rem;height:.8rem;border-radius:3px;margin-right:.4rem;vertical-align:-1px}
+#zdg .zdch{display:inline-block;margin:0 .2rem .2rem 0;padding:0 .45rem;border:2px solid #888;border-radius:999px;font-weight:700}
+#zdg .zdd{margin:.4rem 0 .6rem;padding:.4rem .5rem;background:#111b2e;border-radius:8px;overflow-x:auto}
+#zdg .zdd-h{font-size:.8rem;color:#9fb3d1;margin-bottom:.2rem}
+#zdg .zdd-r{white-space:nowrap;font:13px/1.7 ui-monospace,Menlo,Consolas,monospace}
+#zdg .zdd-l{display:inline-block;width:3.6rem;color:#8fa3c4}
+#zdg .zdt{display:inline-block;min-width:1.6rem;margin-right:.15rem;text-align:center;border-radius:4px;padding:0 .15rem}
+#zdg .zdt.s{background:#7a1f1f;color:#fff}
+#zdg .zdt.i,#zdg .zdt.d{background:#7a5a12;color:#fff}
+#zdg .zdt.g{color:#7f90ad}
+body.zdbg .zc[data-dbg="bad"]{outline:2px solid #ff3b3b;outline-offset:1px}
+body.zdbg .zc[data-dbg="miss"]{outline:2px dashed #3b9dff;outline-offset:1px}
+body.zdbg .zc[data-dbg="gap"]{outline:2px dotted #ffb020;outline-offset:1px}
+body.zdbg .zbw.un{position:relative}
+body.zdbg .zbw.un::after{content:'kein Cursor';position:absolute;right:.6rem;top:.2rem;font:700 .7rem system-ui;color:#fff;background:#8a3b3b;border-radius:999px;padding:0 .5rem}`;
+    document.head.appendChild(css2);
+    if (typeof P !== 'undefined' && P.zdbg) document.body.classList.add('zdbg');
   }
 
   root.ZT = API;

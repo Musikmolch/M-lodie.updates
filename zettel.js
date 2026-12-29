@@ -175,6 +175,27 @@
     return { G, runOf, start };
   }
 
+  // "beim 1. Mal", "beim 2. Mal", "beim 3. Mal", "zum Schluss", "beim letzten Mal" -> Durchgang (Zahl) oder 'L' (letzter)
+  function altKey(t) {
+    const s = String(t || '').toLowerCase();
+    if (/(zum|beim)\s+(schluss|ende|letzten\s+mal)|\bletzten\s+mal\b/.test(s)) return 'L';
+    const W = { erste: 1, ersten: 1, zweite: 2, zweiten: 2, dritte: 3, dritten: 3, vierte: 4, vierten: 4, fünfte: 5, fünften: 5 };
+    let m = /beim\s+(erste[n]?|zweite[n]?|dritte[n]?|vierte[n]?|fünfte[n]?)\s+mal/.exec(s);
+    if (m) return W[m[1]];
+    m = /(?:beim\s+)?(\d+)\s*\.?\s*(?:mal|durchgang)\b/.exec(s);
+    if (m && /mal|durchgang/.test(s) && (/beim/.test(s) || /^\s*\d+\s*\./.test(s))) return +m[1];
+    return null;
+  }
+  const hueOf = c => {
+    const m = /rgb\((\d+),(\d+),(\d+)\)/.exec(c || '');
+    if (!m) return -1;
+    const r = +m[1], g = +m[2], b = +m[3], mx = Math.max(r, g, b), mn = Math.min(r, g, b);
+    if (mx - mn < 45) return -1;
+    let h;
+    if (mx === r) h = ((g - b) / (mx - mn) + 6) % 6; else if (mx === g) h = (b - r) / (mx - mn) + 2; else h = (r - g) / (mx - mn) + 4;
+    return Math.floor(h * 2) % 12;
+  };
+
   function parseSheet(items, smp, chordMode) {
     items = items.filter(i => i.str && /\S/.test(i.str));
     // Blockbeschriftungen (A, B1, C2, I …): einzelner Großbuchstabe (ggf. mit Ziffer), steht ganz links in seiner Zeile
@@ -256,7 +277,7 @@
     // farbige Ziffern in anderer Höhe (über oder unter der Zeile) sind Wiederholungszahlen bzw. Orientierung
     const sureY = ch.filter(c => !(c.s < 0.8 * s0) && !(/[0-9]/.test(c.t) && (+c.t > 3 || isPurple(c.col) || isOrange(c.col)))).map(c => c.y);
     const onRow = c => sureY.some(y => Math.abs(y - c.y) < 2.5);
-    const notGrip = c => /[0-9]/.test(c.t) && (c.s < 0.8 * s0 || +c.t > 3 || ((isPurple(c.col) || isOrange(c.col)) && !onRow(c)));
+    const notGrip = c => /[0-9]/.test(c.t) && (c.s < 0.8 * s0 || +c.t > 3 || ((isPurple(c.col) || isOrange(c.col)) && c.s < 0.97 * s0 && !onRow(c)));      // gleich große farbige Ziffern sind Griffe (z. B. lila = 2. Durchgang)
     const big = ch.filter(c => !notGrip(c) && !(c.s < 0.8 * s0)), small = ch.filter(c => notGrip(c) || c.s < 0.8 * s0);
     // Zeilen (gleiche y) und daraus Notenzeilen (Zahlenstapel aus 1–3 Zeilen)
     big.sort((a, b) => b.y - a.y || a.x - b.x);
@@ -420,6 +441,23 @@
         w = Math.max(w, o.xe + e.w / s0 + 0.2); h = Math.max(h, o.ye + f);
         return o;
       });
+      // Alternativen je Durchgang: farbige Griffe direkt vor einem Hinweis wie „beim 2. Mal“ / „zum Schluss“
+      extras.forEach(e => {
+        if (e.k !== 'tx') return;
+        const key = altKey(e.t);
+        if (key === null || key === undefined) return;
+        const left = cells.filter(c => !c.ch && c.g !== '#' && c.g !== 'x' && c.xe < e.xe + 0.3 && c.col && c.cls !== 'r' && c.cls !== 'b').sort((a, b) => b.xe - a.xe);
+        const eh = hueOf(e.col);
+        let prev = null, hue = null;
+        for (const c of left) {
+          const ch = hueOf(c.col);
+          if (ch < 0) break;
+          if (prev === null) { if (e.xe - c.xe > 5) break; if (eh >= 0 && Math.min((ch - eh + 12) % 12, (eh - ch + 12) % 12) > 1) break }       // erste Zelle muss nah am Hinweis stehen und dessen Farbe haben
+          else if (prev.xe - c.xe > 3.2 || ch !== hue) break;
+          if (prev === null) hue = ch;
+          c.alt = key; prev = c;
+        }
+      });
       b.lines.push({ cells, extras, w: em(w + 0.3), h: em(h + 0.15) });
       const o0 = l.ch[0].off || 0;
       b._hi = Math.max(b._hi === undefined ? -Infinity : b._hi, Yt + o0); b._lo = Math.min(b._lo === undefined ? Infinity : b._lo, l.yBot + o0);
@@ -470,37 +508,46 @@
   function expand(block, excl) {
     block.html = null;
     const cells = [];
-    block.lines.forEach((l, li) => l.cells.forEach((c, ci) => cells.push({ li, ci, g: c.g, rel: c.rel === undefined ? 1 : c.rel, mk: 0, cnt: 0, cls: c.cls || '', oth: 0, dis: c.dis ? 1 : 0, ch: c.ch ? 1 : 0, rep: c.rep || 1 })));
-    const out = [];
-    let open = -1;
-    for (let i = 0; i < cells.length; i++) {
-      const c = cells[i];
-      if (c.dis) continue;                   // Anzeige-Zelle (z. B. Griffe auf einem Akkord-Zettel)
-      if (c.g === '#') {
-        c.mk = 1;
-        if (open < 0) open = out.length;
-        else {
-          let n = 2, j = i + 1, d = '';
-          const same = k => cells[k] && cells[k].li === c.li;
-          // "#3x" / "#12x": Zahl (1–2 Ziffern) mit "x" = so viele Durchgänge, egal ob mit oder ohne Abstand
-          while (same(j) && /^\d$/.test(cells[j].g) && d.length < 2 && (d === '' || cells[j].rel < 0.8)) { d += cells[j].g; j++ }
-          if (d && same(j) && cells[j].g === 'x') { n = Math.max(1, +d); for (let k = i + 1; k <= j; k++) cells[k].cnt = 1; i = j }
+    block.lines.forEach((l, li) => l.cells.forEach((c, ci) => cells.push({ li, ci, g: c.g, rel: c.rel === undefined ? 1 : c.rel, mk: 0, cnt: 0, cls: c.cls || '', oth: 0, dis: c.dis ? 1 : 0, ch: c.ch ? 1 : 0, rep: c.rep || 1, alt: c.alt })));
+    // Abspielreihenfolge der Zellen; inc = Durchgang, dessen Alternative (farbige Griffe + Hinweis „beim 2. Mal“) gilt
+    const run = inc => {
+      const out = [];
+      let open = -1;
+      for (let i = 0; i < cells.length; i++) {
+        const c = cells[i];
+        if (c.dis) continue;                   // Anzeige-Zelle (z. B. Griffe auf einem Akkord-Zettel)
+        if (excl && c.cls && excl.has(c.cls)) { c.oth = 1; continue }      // Zelle, Wiederholungszeichen oder Zahl der anderen Stimme
+        if (c.alt !== undefined && c.alt !== inc) continue;                // Alternative eines anderen Durchgangs
+        if (c.g === '#') {
+          c.mk = 1;
+          if (open < 0) open = out.length;
           else {
-            // ohne "x": nur eine Zahl, die direkt am # klebt oder 4 und größer ist
-            const nx = cells[i + 1];
-            if (nx && same(i + 1) && /^\d$/.test(nx.g) && (nx.rel < 0.8 || +nx.g >= 4)) { n = Math.max(1, +nx.g); nx.cnt = 1; i++ }
+            let n = 2, j = i + 1, d = '';
+            const same = k => cells[k] && cells[k].li === c.li;
+            // "#3x" / "#12x": Zahl (1–2 Ziffern) mit "x" = so viele Durchgänge, egal ob mit oder ohne Abstand
+            while (same(j) && /^\d$/.test(cells[j].g) && d.length < 2 && (d === '' || cells[j].rel < 0.8)) { d += cells[j].g; j++ }
+            if (d && same(j) && cells[j].g === 'x') { n = Math.max(1, +d); for (let k = i + 1; k <= j; k++) cells[k].cnt = 1; i = j }
+            else {
+              // ohne "x": nur eine Zahl, die direkt am # klebt oder 4 und größer ist
+              const nx = cells[i + 1];
+              if (nx && same(i + 1) && /^\d$/.test(nx.g) && (nx.rel < 0.8 || +nx.g >= 4)) { n = Math.max(1, +nx.g); nx.cnt = 1; i++ }
+            }
+            const seg = out.slice(open);
+            for (let r = 1; r < n; r++) out.push(...seg);
+            open = -1;
           }
-          const seg = out.slice(open);
-          for (let r = 1; r < n; r++) out.push(...seg);
-          open = -1;
-        }
-      } else if (c.g === 'x') c.cnt = 1;
-      else if (excl && c.cls && excl.has(c.cls)) c.oth = 1;      // Griff einer anderen Stimme (z. B. rot = nur Bariton)
-      else for (let r = 0; r < c.rep; r++) out.push(i);
-    }
+        } else if (c.g === 'x') c.cnt = 1;
+        else for (let r = 0; r < c.rep; r++) out.push(i);
+      }
+      return out;
+    };
+    const seqOf = exp => exp.map(i => cells[i].ch ? chordKey(cells[i].g) : cells[i].g);
+    // Varianten: ohne Alternativen, und je eine für jeden Durchgang, für den der Zettel Alternativen nennt
+    const keys = [...new Set(cells.filter(c => !c.dis && c.alt !== undefined).map(c => c.alt))];
     block.cells = cells;
-    block.exp = out;
-    block.seq = out.map(i => cells[i].ch ? chordKey(cells[i].g) : cells[i].g);
+    block.vars = [null, ...keys].map(tag => { const exp = run(tag); return { tag, exp, seq: seqOf(exp) } });
+    block.exp = block.vars[0].exp;
+    block.seq = block.vars[0].seq;
     return block;
   }
 
@@ -560,22 +607,22 @@
     for (let i = 0; i < N; i++) {
       if (best[i] >= INF) continue;
       if (best[i] + SKIP < best[i + 1]) { best[i + 1] = best[i] + SKIP; back[i + 1] = { skip: 1, from: i } }
-      blocks.forEach((b, bi) => {
-        const L = b.seq.length, thr = Math.max(3, Math.floor(L * tol));
+      blocks.forEach((b, bi) => b.vars.forEach((V, vi) => {
+        const L = V.seq.length, thr = Math.max(3, Math.floor(L * tol));
         if (!L) return;
-        const costs = band(b.seq, G, i, B);
+        const costs = band(V.seq, G, i, B);
         for (let m = Math.max(1, L - B); m < costs.length; m++) {
           if (costs[m] > thr || i + m > N) continue;
-          const v = best[i] + costs[m];
-          if (v < best[i + m]) { best[i + m] = v; back[i + m] = { from: i, b: bi, c: costs[m] } }
+          const v = best[i] + costs[m] + (vi ? 0.01 : 0);
+          if (v < best[i + m]) { best[i + m] = v; back[i + m] = { from: i, b: bi, v: vi, c: costs[m] } }
         }
-      });
+      }));
     }
     const tiles = [];
     for (let j = N; j > 0;) {
       const k = back[j];
       if (!k) break;
-      if (!k.skip) tiles.push({ b: k.b, start: k.from, end: j, cost: k.c });
+      if (!k.skip) tiles.push({ b: k.b, v: k.v, start: k.from, end: j, cost: k.c });
       j = k.from;
     }
     tiles.reverse();
@@ -604,27 +651,33 @@
       ord.push(L[Math.min(seen[t], L.length) - 1]);
     }
     const O = ord.length, cache = new Map();
-    const costs = (bi, i) => { const k = bi * 1e6 + i; let v = cache.get(k); if (!v) { v = band(blocks[bi].seq, G, i, B); cache.set(k, v) } return v };
+    const costs = (bi, vi, i) => { const k = (bi * 20 + vi) * 1e6 + i; let v = cache.get(k); if (!v) { v = band(blocks[bi].vars[vi].seq, G, i, B); cache.set(k, v) } return v };
     const best = Array.from({ length: O }, () => new Array(N + 1).fill(INF)), back = Array.from({ length: O }, () => new Array(N + 1).fill(null));
     const start = new Array(N + 1).fill(INF);
     start[0] = 0;
     for (let i = 1; i <= N; i++) start[i] = start[i - 1] + SKIP;
     for (let i = 0; i <= N; i++) {
       if (i < N) for (let o = 0; o < O; o++) if (best[o][i] + SKIP < best[o][i + 1]) { best[o][i + 1] = best[o][i] + SKIP; back[o][i + 1] = { skip: 1, i } }
+      // Block überspringen (wird in dieser Runde nicht gespielt): Zustand (o, i) ohne eigenen Durchgang erreichen
+      if (best[O - 1][i] + 1.5 < best[0][i]) { best[0][i] = best[O - 1][i] + 1.5; back[0][i] = { skipblock: 1, po: O - 1, pi: i } }
+      for (let o = 1; o < O; o++) if (best[o - 1][i] + 1.5 < best[o][i]) { best[o][i] = best[o - 1][i] + 1.5; back[o][i] = { skipblock: 1, po: o - 1, pi: i } }
       for (let o = 0; o < O; o++) {
         let v0 = INF, from = null;
         if (o === 0) { v0 = start[i]; from = { po: -1, pi: i } }
         if (o > 0 && best[o - 1][i] < v0) { v0 = best[o - 1][i]; from = { po: o - 1, pi: i } }
+        if (o === 0 && O > 1 && best[O - 1][i] + 0.5 < v0) { v0 = best[O - 1][i] + 0.5; from = { po: O - 1, pi: i } }        // nächste Runde
         if (best[o][i] + 0.3 < v0) { v0 = best[o][i] + 0.3; from = { po: o, pi: i } }
         if (v0 >= INF) continue;
-        const b = blocks[ord[o]], L = b.seq.length, thr = Math.max(3, Math.floor(L * tol));
-        if (!L) continue;
-        const cs = costs(ord[o], i);
-        for (let m = Math.max(1, L - B); m < cs.length; m++) {
-          if (cs[m] > thr || i + m > N) continue;
-          const v = v0 + cs[m];
-          if (v < best[o][i + m]) { best[o][i + m] = v; back[o][i + m] = { ...from, tile: { b: ord[o], start: i, end: i + m, cost: cs[m] } } }
-        }
+        blocks[ord[o]].vars.forEach((V, vi) => {
+          const L = V.seq.length, thr = Math.max(3, Math.floor(L * tol));
+          if (!L) return;
+          const cs = costs(ord[o], vi, i);
+          for (let m = Math.max(1, L - B); m < cs.length; m++) {
+            if (cs[m] > thr || i + m > N) continue;
+            const v = v0 + cs[m] + (vi ? 0.01 : 0);
+            if (v < best[o][i + m]) { best[o][i + m] = v; back[o][i + m] = { ...from, tile: { b: ord[o], v: vi, start: i, end: i + m, cost: cs[m] } } }
+          }
+        });
       }
     }
     if (best[O - 1][N] >= INF) return null;
@@ -634,6 +687,7 @@
       const k = back[o][j];
       if (!k) break;
       if (k.skip) { j = k.i; continue }
+      if (k.skipblock) { o = k.po; continue }
       tiles.push(k.tile);
       if (k.po < 0) break;
       o = k.po; j = k.pi;
@@ -647,7 +701,7 @@
     let tiles = null, mode = 'auto';
     if (forced && forced.length) {
       mode = 'forced';
-      tiles = forced.map(t => ({ b: t.b, start: t.start, end: t.end, cost: trace(blocks[t.b].seq, G, t.start, t.end).cost }));
+      tiles = forced.map(t => { let bv = 0, bc = Infinity; blocks[t.b].vars.forEach((V, vi) => { const c = trace(V.seq, G, t.start, t.end).cost + (vi ? 0.01 : 0); if (c < bc) { bc = c; bv = vi } }); return { b: t.b, v: bv, start: t.start, end: t.end, cost: Math.round(bc) } });
     }
     if (!tiles) { tiles = sheet.order ? tileOrdered(G, blocks, sheet.order) : null; if (tiles) mode = 'order' }
     if (tiles && G.length && tiles.reduce((a, t) => a + t.end - t.start, 0) / G.length < 0.5) tiles = null;
@@ -657,13 +711,14 @@
       const blk = blocks[t.b];
       occ[blk.label] = (occ[blk.label] || 0) + 1;
       t.occ = occ[blk.label];
-      const { map, bad, ops } = trace(blk.seq, G, t.start, t.end);
-      t.bad = bad; t.ops = ops; t.gs = t.start; t.ge = t.end;
+      const V = blk.vars[t.v || 0];
+      const { map, bad, ops } = trace(V.seq, G, t.start, t.end);
+      t.bad = bad; t.ops = ops; t.gs = t.start; t.ge = t.end; t.seq = V.seq; t.exp = V.exp; t.alt = V.tag;
       blk.dbg = blk.dbg || {};
-      ops.forEach(o => { if (o.t === 's') blk.dbg[blk.exp[o.k]] = 'bad'; else if (o.t === 'd' && !blk.dbg[blk.exp[o.k]]) blk.dbg[blk.exp[o.k]] = 'miss'; else if (o.t === 'i' && !blk.dbg[blk.exp[o.k]]) blk.dbg[blk.exp[o.k]] = 'gap' });
+      ops.forEach(o => { if (o.t === 's') blk.dbg[V.exp[o.k]] = 'bad'; else if (o.t === 'd' && !blk.dbg[V.exp[o.k]]) blk.dbg[V.exp[o.k]] = 'miss'; else if (o.t === 'i' && !blk.dbg[V.exp[o.k]]) blk.dbg[V.exp[o.k]] = 'gap' });
       const f = {};
       map.forEach((e, q) => {
-        const c = blk.exp[e];
+        const c = V.exp[e];
         nm[t.start + q] = { t: ti, e, c };
         if (f[c] === undefined) f[c] = t.start + q;
       });
@@ -779,23 +834,23 @@
 
   // Wo im Zettel steht der Cursor zur Zeit T?  e = Zelle, pre = „kommt als Nächstes“ (noch kein Ton), nxt = übernächste Zelle
   function locate(T) {
-    const mel = S.mel;
-    let lo = -1, hi = mel.length - 1;
-    while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (mel[mid].s <= T + 1e-6) lo = mid; else hi = mid - 1 }
-    let e = ST.nm[Math.max(0, lo)];
+    const TL = ST.tl;
+    let lo = -1, hi = TL.length - 1;
+    while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (TL[mid].s <= T + 1e-6) lo = mid; else hi = mid - 1 }
+    let e = TL[Math.max(0, lo)].ent;
     if (!e) return null;
     let pre = lo < 0 || !!e.pre;
     // Zeilen- und Blockwechsel: sobald der letzte Ton einer Zeile hervorgehoben ist und kurz (ca. 0,4 s, höchstens 60 %
     // bis zum nächsten Ton) zu sehen war, gilt die nächste Zeile mit ihrer ersten Zelle als „kommt als Nächstes“
-    if (!pre && lo + 1 < mel.length) {
-      const nn = ST.nm[lo + 1], lk = x => ST.tiles[x.t].b * 1000 + ST.blocks[ST.tiles[x.t].b].cells[x.c].li;
+    if (!pre && lo + 1 < TL.length) {
+      const nn = TL[lo + 1].ent, lk = x => ST.tiles[x.t].b * 1000 + ST.blocks[ST.tiles[x.t].b].cells[x.c].li;
       if (nn && (nn.t !== e.t || lk(nn) !== lk(e))) {
-        const ls = mel[lo].s, gap = mel[lo + 1].s - ls;
+        const ls = TL[lo].s, gap = TL[lo + 1].s - ls;
         const tp = typeof document !== 'undefined' && document.getElementById('tempo'), q = tp && +tp.value > 0 ? 60 / (+tp.value * (S.bq || 1)) : 0.6;
         if (T >= ls + Math.min(0.4 / q, 0.6 * gap) - 1e-6) { e = nn; pre = true }
       }
     }
-    return { e, pre, nxt: pre ? null : ST.nm[Math.min(mel.length - 1, lo + 1)] };
+    return { e, pre, nxt: pre ? null : TL[Math.min(TL.length - 1, lo + 1)].ent };
   }
 
   // Eine Ansicht: host = Behälter (#score oder #lscore), live = Live-Notenzettel
@@ -999,7 +1054,7 @@
   // Stimme desselben Titels übernehmen (gleiche Blocknamen, gleiche Zeitpunkte), sofern deren Zettel passt.
   function exclFor(sheet, name) {
     const vk = vkey(name);
-    return sheet.voices && sheet.voices.length > 1 ? (vk.startsWith('bariton') ? new Set(['b']) : vk.startsWith('sopran') ? new Set(['r']) : null) : null;
+    return vk.startsWith('bariton') ? new Set(['b']) : vk.startsWith('sopran') ? new Set(['r']) : null;
   }
   function refTiling(sheet, runs, selMel, selIdx) {
     try {
@@ -1029,6 +1084,63 @@
       }
     } catch (e) { console.warn('Zettel: Aufteilung der anderen Stimme nicht nutzbar', e) }
     return null;
+  }
+
+  // Töne und Griffe einer Stimme (für Vorlage und Mitläufer)
+  function partMel(p) {
+    const name = String(p.name || '').trim(), ins = /^sopran/i.test(name) ? 'sop' : 'bar', off = ins === 'sop' ? 12 : 0, tab = (P.g && P.g[ins]) || DEF;
+    const mel = (p.ev || []).map(e => ({ ...e })).sort((a, b) => a.s - b.s);
+    const G = mel.map(n => { const k = BASE.indexOf(n.m - off); return k < 0 ? '?' : tab[k] });
+    return { mel, G };
+  }
+  // Zellen der anderen Stimme (rot = nur Bariton, blau = nur Sopran): ihre Töne stehen in der MXL-Stimme des Partners.
+  // Jede zusammenhängende Gruppe solcher Zellen liegt zwischen zwei eigenen Zellen; im Zeitfenster dazwischen werden die
+  // Griffe der Gruppe in den Tönen des Partners gesucht (der Reihe nach, andere Töne des Partners dürfen übersprungen werden).
+  // Dadurch kann der Cursor auch über diese Zellen mitlaufen.
+  function ghostsFor(o, T) {
+    if (!o.excl || o.akMode) return [];
+    const want = o.excl.has('r') ? 'bariton' : 'sopran';
+    const part = S.parts.find((p, i) => i !== o.i && p.ev && p.ev.length && vkey(p.name).startsWith(want));
+    if (!part) return [];
+    try {
+      const { mel: pm, G: pg } = partMel(part), out = [];
+      T.tiles.forEach((t, ti) => {
+        const blk = T.blocks[t.b], cells = blk.cells, tS = {}, tE = {};
+        for (let i = t.start; i < t.end; i++) {
+          const x = T.nm[i];
+          if (!x || x.t !== ti) continue;
+          const s = o.mel[i].s, e = s + (o.mel[i].d || 0);
+          if (tS[x.c] === undefined) tS[x.c] = s;
+          tE[x.c] = Math.max(tE[x.c] || 0, e);
+        }
+        const pt = ti > 0 ? T.tiles[ti - 1] : null, nt = ti + 1 < T.tiles.length ? T.tiles[ti + 1] : null;
+        const prevEnd = pt ? o.mel[pt.end - 1].s + (o.mel[pt.end - 1].d || 0) : -Infinity, nextStart = nt ? o.mel[nt.start].s : Infinity;
+        const order = [];
+        cells.forEach((x, c) => { if (x.dis || x.mk || x.cnt) return; if (x.oth) order.push({ c, own: false }); else if (tS[c] !== undefined) order.push({ c, own: true }) });
+        let q = 0;
+        while (q < order.length) {
+          if (order[q].own) { q++; continue }
+          let e = q;
+          while (e + 1 < order.length && !order[e + 1].own) e++;
+          const run = order.slice(q, e + 1), a = q > 0 ? order[q - 1].c : null, b = e + 1 < order.length ? order[e + 1].c : null;
+          const w0 = a !== null ? tE[a] : Math.max(prevEnd, b !== null ? tS[b] - 12 : -Infinity);
+          const w1 = b !== null ? tS[b] : Math.min(nextStart, a !== null ? tE[a] + 12 : Infinity);
+          const cand = [];
+          pm.forEach((n, i) => { if (n.s >= w0 - 1e-6 && n.s < w1 - 1e-6) cand.push(i) });
+          const m = run.length, p = Math.min(cand.length, 60), L = [];
+          for (let r = 0; r <= m; r++) L.push(new Array(p + 1).fill(0));
+          for (let r = m - 1; r >= 0; r--) for (let k = p - 1; k >= 0; k--)
+            L[r][k] = pg[cand[k]] === cells[run[r].c].g ? L[r + 1][k + 1] + 1 : Math.max(L[r + 1][k], L[r][k + 1]);
+          let r = 0, k = 0;
+          while (r < m && k < p) {
+            if (pg[cand[k]] === cells[run[r].c].g && L[r][k] === L[r + 1][k + 1] + 1) { const n = pm[cand[k]]; out.push({ s: n.s, d: n.d || 0, ent: { t: ti, e: -1, c: run[r].c } }); r++; k++ }
+            else if (L[r + 1][k] >= L[r][k + 1]) r++; else k++;
+          }
+          q = e + 1;
+        }
+      });
+      return out;
+    } catch (e) { console.warn('Zettel: Mitläufer nicht berechenbar', e); return [] }
   }
 
   // Eine Stimme für den Abgleich vorbereiten: Zettel, Töne bzw. Akkordfolge, Griffe
@@ -1063,6 +1175,13 @@
     T.meas = o.mel.map(n => mOf(n.s));
     T.runStart = o.akMode ? o.runs.start : null;
     T.akMode = o.akMode;
+    // Zeitleiste für den Cursor: eigene Töne + Mitläufer (Zellen der anderen Stimme)
+    const gh = ghostsFor(o, T);
+    T.ghosts = gh.length;
+    const tl = o.mel.map((n, i) => ({ s: n.s, d: n.d || 0, ent: T.nm[i], own: i }));
+    gh.forEach(g => tl.push({ s: g.s, d: g.d, ent: g.ent, own: -1 }));
+    tl.sort((a, b) => a.s - b.s || (a.own < 0 ? 1 : 0) - (b.own < 0 ? 1 : 0));
+    T.tl = tl;
     return T;
   }
 
@@ -1087,7 +1206,7 @@
         const bad = ST.tiles.reduce((a, t) => a + t.bad.length, 0);
         const un = ST.unplayed.map(i => ST.blocks[i].label || '•').join(' ');
         const othN = ST.blocks.map(b => ({ l: b.label || '•', n: b.cells.filter(c => c.oth).length })).filter(x => x.n);
-        const oth = othN.length ? ' · nur andere Stimme (ausgenommen): ' + othN.map(x => x.l + ' ' + x.n).join(', ') : '';
+        const oth = othN.length ? ' · nur andere Stimme (ausgenommen): ' + othN.map(x => x.l + ' ' + x.n).join(', ') + (ST.ghosts ? ' · Cursor läuft über ' + ST.ghosts + ' Töne der anderen Stimme mit' : '') : '';
         report = ST.coverage >= 0.5
           ? 'Zettel erkannt: ' + lab + ' · ' + Math.round(ST.coverage * 100) + (o.akMode ? ' % der Akkordwechsel' : ' % der Noten') + (bad ? ' · ' + bad + ' Abweichung' + (bad > 1 ? 'en' : '') + ' (Zahlen weichen von der MXL ab)' : '') + oth + (un ? ' · nur angezeigt (kein Cursor): ' + un : '')
           : 'Zettel passt nicht zu diesem Lied (' + Math.round(ST.coverage * 100) + ' % erkannt).';
@@ -1237,8 +1356,9 @@
   const keyName = k => { const m = /^(\d+)(m?)$/.exec(String(k)); return m ? KN[+m[1]] + m[2] : String(k) };
   const PERC = /trommel|schlagzeug|hi-?hat|tamburin|percussion|drum|becken|snare/i;
 
-  function cellWhere(blk, k) {
-    const c = blk.cells[blk.exp[Math.max(0, Math.min(k, blk.exp.length - 1))]];
+  function cellWhere(blk, k, exp) {
+    exp = exp || blk.exp;
+    const c = blk.cells[exp[Math.max(0, Math.min(k, exp.length - 1))]];
     return c ? 'Block ' + (blk.label || '•') + ', Zeile ' + (c.li + 1) + ', Zelle ' + (c.ci + 1) : '?';
   }
   function sheetSummary(s) {
@@ -1298,6 +1418,8 @@
         }
         const dup = labels.filter((l, i) => labels.indexOf(l) !== i);
         if (dup.length) line('Mehrfach vorhandene Blocknamen (werden der Reihe nach zugeordnet): ' + [...new Set(dup)].join(', '));
+        const altInfo = s.blocks.map(b => { const ks = [...new Set(b.lines.flatMap(l => l.cells).filter(c => c.alt !== undefined).map(c => c.alt))]; return ks.length ? 'Block ' + (b.label || '•') + ': Alternativen für ' + ks.map(k => k === 'L' ? 'zum Schluss' : k + '. Mal').join(', ') : '' }).filter(Boolean);
+        altInfo.forEach(x => line(x, 'ok'));
         info.forEach(b => raw('  Block ' + b.label + ': ' + bDesc(b), '<div class="zdl"><span class="zdsw" style="background:' + esc(b.frame || '#888') + '"></span>Block <b>' + esc(b.label) + '</b>: ' + esc(bDesc(b)) + '</div>'));
       });
 
@@ -1322,18 +1444,19 @@
           const x = Tt.blocks.map(b => ({ l: b.label || '•', n: b.cells.filter(c => c.oth).length })).filter(q => q.n);
           line('Zahlen der anderen Stimme (' + (o.excl.has('r') ? 'rot' : 'blau') + ') werden übersprungen: ' + (x.length ? x.map(q => q.l + ' ' + q.n).join(', ') : 'keine'));
         }
+        if (Tt.ghosts) line('Der Cursor läuft auch über Zellen der anderen Stimme mit (' + Tt.ghosts + ' Töne der Partner-Stimme aus der MXL).', 'ok');
         if (Tt.unplayed.length) line('Blöcke ohne Cursor (kommen in der MXL dieser Stimme nicht vor): ' + Tt.unplayed.map(k => Tt.blocks[k].label || '•').join(', '), 'warn');
         raw('  Reihenfolge: ' + Tt.tiles.map(t => Tt.blocks[t.b].label || '•').join(' '), '<div class="zdl">Reihenfolge: ' + Tt.tiles.map(t => '<span class="zdch" style="border-color:' + esc(colB(Tt.blocks[t.b])) + '">' + esc(Tt.blocks[t.b].label || '•') + '</span>').join('') + '</div>');
         let nbad = 0;
         Tt.tiles.forEach((t, k) => {
-          const blk = Tt.blocks[t.b], dev = t.ops.filter(q => q.t !== 'm').length, txt = (k + 1) + '. ' + (blk.label || '•') + ' · Takte ' + ms(t.gs) + '–' + ms(t.ge - 1) + ' · ' + blk.seq.length + ' Zellen / ' + (t.ge - t.gs) + ' ' + unit + (dev ? ' · ' + dev + ' Abweichung' + (dev > 1 ? 'en' : '') : ' · passt');
+          const blk = Tt.blocks[t.b], dev = t.ops.filter(q => q.t !== 'm').length, txt = (k + 1) + '. ' + (blk.label || '•') + ' · Takte ' + ms(t.gs) + '–' + ms(t.ge - 1) + ' · ' + t.seq.length + ' Zellen / ' + (t.ge - t.gs) + ' ' + unit + (t.alt !== null && t.alt !== undefined ? ' · Alternative „' + (t.alt === 'L' ? 'zum Schluss' : 'beim ' + t.alt + '. Mal') + '“' : '') + (dev ? ' · ' + dev + ' Abweichung' + (dev > 1 ? 'en' : '') : ' · passt');
           nbad += dev;
           raw('  ' + txt, '<div class="zdl ' + (dev ? 'warn' : 'ok') + '">' + esc(txt) + '</div>');
         });
         // Abweichungen im Einzelnen
         const items = [];
         Tt.tiles.forEach((t, k) => {
-          const blk = Tt.blocks[t.b], seq = blk.seq, ops = t.ops;
+          const blk = Tt.blocks[t.b], seq = t.seq, ops = t.ops;
           let q = 0;
           while (q < ops.length) {
             const op = ops[q];
@@ -1343,9 +1466,9 @@
             const run = ops.slice(q, e + 1);
             const near = (() => { for (let x = q; x >= 0; x--) if (ops[x].n >= 0) return ops[x].n; for (let x = e; x < ops.length; x++) if (ops[x].n >= 0) return ops[x].n; return t.gs })();
             let msg;
-            if (op.t === 's') msg = 'Takt ' + ms(op.n) + ': MXL spielt ' + run.map(r => fmt(o.G[r.n])).join(' ') + ', auf dem Zettel steht ' + run.map(r => fmt(seq[r.k])).join(' ') + ' (' + cellWhere(blk, op.k) + ')';
-            else if (op.t === 'i') msg = 'Takt ' + ms(op.n) + (run.length > 1 && ms(run[run.length - 1].n) !== ms(op.n) ? '–' + ms(run[run.length - 1].n) : '') + ': MXL hat ' + run.length + ' ' + (run.length > 1 ? unit : o.akMode ? 'Akkordwechsel' : 'Ton') + ' (' + run.map(r => fmt(o.G[r.n])).join(' ') + '), die auf dem Zettel fehlen (nach ' + cellWhere(blk, op.k) + ')';
-            else msg = 'Zettel hat ' + run.length + ' Zelle' + (run.length > 1 ? 'n' : '') + ' (' + run.map(r => fmt(seq[r.k])).join(' ') + ') ohne passenden ' + (o.akMode ? 'Akkordwechsel' : 'Ton') + ' in der MXL (' + cellWhere(blk, op.k) + ', um Takt ' + ms(near) + ')';
+            if (op.t === 's') msg = 'Takt ' + ms(op.n) + ': MXL spielt ' + run.map(r => fmt(o.G[r.n])).join(' ') + ', auf dem Zettel steht ' + run.map(r => fmt(seq[r.k])).join(' ') + ' (' + cellWhere(blk, op.k, t.exp) + ')';
+            else if (op.t === 'i') msg = 'Takt ' + ms(op.n) + (run.length > 1 && ms(run[run.length - 1].n) !== ms(op.n) ? '–' + ms(run[run.length - 1].n) : '') + ': MXL hat ' + run.length + ' ' + (run.length > 1 ? unit : o.akMode ? 'Akkordwechsel' : 'Ton') + ' (' + run.map(r => fmt(o.G[r.n])).join(' ') + '), die auf dem Zettel fehlen (nach ' + cellWhere(blk, op.k, t.exp) + ')';
+            else msg = 'Zettel hat ' + run.length + ' Zelle' + (run.length > 1 ? 'n' : '') + ' (' + run.map(r => fmt(seq[r.k])).join(' ') + ') ohne passenden ' + (o.akMode ? 'Akkordwechsel' : 'Ton') + ' in der MXL (' + cellWhere(blk, op.k, t.exp) + ', um Takt ' + ms(near) + ')';
             items.push({ k, t: op.t, msg });
             q = e + 1;
           }
@@ -1355,7 +1478,7 @@
           items.slice(0, 40).forEach(x => line('Durchgang ' + (x.k + 1) + ' · ' + x.msg, x.t === 's' ? 'bad' : 'warn'));
           if (items.length > 40) line('… und ' + (items.length - 40) + ' weitere');
           Tt.tiles.forEach((t, k) => {
-            const d = diffRows(t.ops, Tt.blocks[t.b].seq, o, fmt);
+            const d = diffRows(t.ops, t.seq, o, fmt);
             if (!d) return;
             const w = d.A.map((a, x) => Math.max(a.length, d.B[x].length)), pad = (a, x) => a + ' '.repeat(w[x] - a.length);
             raw('  Durchgang ' + (k + 1) + ' (' + (Tt.blocks[t.b].label || '•') + ')\n    Zettel: ' + d.A.map(pad).join(' ') + '\n    MXL:    ' + d.B.map(pad).join(' ') + '\n            ' + d.F.map((f, x) => (f === 'm' || f === 'g' ? ' ' : '^') + ' '.repeat(w[x])).join(''),
@@ -1381,6 +1504,8 @@
     '<p><b>Kopf:</b> Stimme(n) so schreiben, wie sie in der MXL heißen: „Sopran“, „Bariton 1“ (= Bariton), „Bariton 2“, „Akkord“, bei gemeinsamen Zetteln „Sopran/Bariton 1“. Rot = nur Bariton, Blau = nur Sopran (nur bei gemeinsamen Zetteln, nur bei Schriftfarbe).</p>' +
     '<p><b>Blöcke:</b> Blockname (A, B1, I …) ganz links neben dem Block. Ablaufzeile oben als Blocknamen mit Bindestrich: <code>I-A-B1-I-A-B2</code>. Ohne Blocknamen wird der ganze Zettel als ein Block gelesen.</p>' +
     '<p><b>Zeichen:</b> <code>#…#</code> = Abschnitt wiederholen (zweimal; <code>#3x</code> = dreimal). Kleine Zahl über einem Griff = so oft wird er gespielt. Striche, Punkte und kleine Zahlen unter dem Griff sind nur Anzeige. Punkte am Zeilenende = Pause.</p>' +
+    '<p><b>Alternativen je Durchgang:</b> mehrere gleich farbige Griffe direkt vor einem Hinweis wie „beim 1. Mal“, „beim 2. Mal“ oder „zum Schluss“ gelten nur im jeweiligen Durchgang des Blocks. Der Abgleich wählt pro Durchgang die passende Alternative.</p>' +
+    '<p><b>Rot / Blau:</b> rote Griffe spielt nur der Bariton, blaue nur der Sopran (auf jedem Zettel). Die Stimme, die sie nicht spielt, überspringt sie beim Abgleich, der Cursor läuft aber mit den Tönen der Partner-Stimme aus der MXL trotzdem darüber.</p>' +
     '<p><b>Meldungen:</b> ✗ „MXL spielt X, Zettel steht Y“ = falscher Griff auf dem Zettel (oder falscher Ton in der MXL). ! „fehlen auf dem Zettel“ = Töne der MXL sind nicht aufgeschrieben. ! „Zelle ohne Ton“ = auf dem Zettel steht etwas, das die MXL nicht spielt. Mit „Abweichungen im Zettel markieren“ siehst du die Stellen direkt im Zettel (rot = falscher Griff, blau gestrichelt = Zelle ohne Ton, gelb gepunktet = nach dieser Zelle fehlen Töne auf dem Zettel).</p>' +
     '</div></details>';
   function openDiag() {

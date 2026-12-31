@@ -186,6 +186,8 @@
     if (m && /mal|durchgang/.test(s) && (/beim/.test(s) || /^\s*\d+\s*\./.test(s))) return +m[1];
     return null;
   }
+  // "beim 2. Mal nur 2x" -> 2 (so oft wird dann wiederholt), sonst 0
+  const onlyTimes = t => { const m = /\bnur\s+(\d+)\s*(?:x|×|mal)/i.exec(String(t || '')); return m && altKey(t) !== null ? +m[1] : 0 };
   const hueOf = c => {
     const m = /rgb\((\d+),(\d+),(\d+)\)/.exec(c || '');
     if (!m) return -1;
@@ -277,7 +279,9 @@
     // farbige Ziffern in anderer Höhe (über oder unter der Zeile) sind Wiederholungszahlen bzw. Orientierung
     const sureY = ch.filter(c => !(c.s < 0.8 * s0) && !(/[0-9]/.test(c.t) && (+c.t > 3 || isPurple(c.col) || isOrange(c.col)))).map(c => c.y);
     const onRow = c => sureY.some(y => Math.abs(y - c.y) < 2.5);
-    const notGrip = c => /[0-9]/.test(c.t) && (c.s < 0.8 * s0 || +c.t > 3 || ((isPurple(c.col) || isOrange(c.col)) && c.s < 0.97 * s0 && !onRow(c)));      // gleich große farbige Ziffern sind Griffe (z. B. lila = 2. Durchgang)
+    // Zahl in der Griffzeile direkt vor einem "x" oder hinter einem "#" = Wiederholungszahl ("#4x", "#5x"), auch wenn sie über 3 ist
+    const isCount = c => /[0-9]/.test(c.t) && c.s >= 0.8 * s0 && onRow(c) && ch.some(q => Math.abs(q.y - c.y) < 2.5 && Math.abs(q.x - c.x) < 1.3 * s0 && ((q.t === 'x' && q.x > c.x) || (q.t === '#' && q.x < c.x)));
+    const notGrip = c => /[0-9]/.test(c.t) && !isCount(c) && (c.s < 0.8 * s0 || +c.t > 3 || ((isPurple(c.col) || isOrange(c.col)) && c.s < 0.97 * s0 && !onRow(c)));      // gleich große farbige Ziffern sind Griffe (z. B. lila = 2. Durchgang)
     const big = ch.filter(c => !notGrip(c) && !(c.s < 0.8 * s0)), small = ch.filter(c => notGrip(c) || c.s < 0.8 * s0);
     // Zeilen (gleiche y) und daraus Notenzeilen (Zahlenstapel aus 1–3 Zeilen)
     big.sort((a, b) => b.y - a.y || a.x - b.x);
@@ -444,6 +448,7 @@
       // Alternativen je Durchgang: farbige Griffe direkt vor einem Hinweis wie „beim 2. Mal“ / „zum Schluss“
       extras.forEach(e => {
         if (e.k !== 'tx') return;
+        if (onlyTimes(e.t)) return;          // "beim 2. Mal nur 2x" ändert die Zahl der Wiederholungen, keine Griffe
         const key = altKey(e.t);
         if (key === null || key === undefined) return;
         const left = cells.filter(c => !c.ch && c.g !== '#' && c.g !== 'x' && c.xe < e.xe + 0.3 && c.col && c.cls !== 'r' && c.cls !== 'b').sort((a, b) => b.xe - a.xe);
@@ -568,8 +573,17 @@
       times.set(close, n);
     });
     // Abspielreihenfolge der Zellen; inc = Durchgang des Blocks (für Alternativen außerhalb jeder Wiederholung)
+    // Hinweise "… nur 2x" gelten für die "#"-Klammer, die in derselben Zeile links davor schließt (sonst für die letzte)
+    const short = [];
+    block.lines.forEach((l, li) => (l.extras || []).forEach(e => {
+      const n = e.k === 'tx' ? onlyTimes(e.t) : 0, all = [...pairs.values()];
+      if (!n || !all.length) return;
+      const left = all.filter(c => c.li === li && c.xe < e.xe);
+      short.push({ close: left.length ? left[left.length - 1] : all[all.length - 1], n, tag: 'nur ' + n + 'x' });
+    }));
     const run = inc => {
       const out = [];
+      const only = short.find(o => o.tag === inc);
       const play = (from, to, pass, total) => {
         for (let p = from; p < to; p++) {
           const c = list[p];
@@ -579,7 +593,7 @@
             const close = pairs.get(c);
             if (!close) continue;
             close.mk = 1;
-            const end = list.indexOf(close), n = times.get(close);
+            const end = list.indexOf(close), n = only && only.close === close ? only.n : times.get(close);
             for (let r = 1; r <= n; r++) play(p + 1, end, r, n);
             p = end;
           } else if (c.g === 'x') c.cnt = 1;
@@ -600,7 +614,7 @@
     block.cells = cells;
     const base = run(null);
     const keys = [...new Set(list.filter(c => c.alt !== undefined && !c.inRep).map(c => c.alt))];
-    block.vars = [{ tag: null, exp: base, seq: seqOf(base) }, ...keys.map(tag => { const exp = run(tag); return { tag, exp, seq: seqOf(exp) } })];
+    block.vars = [{ tag: null, exp: base, seq: seqOf(base) }, ...[...keys, ...new Set(short.map(o => o.tag))].map(tag => { const exp = run(tag); return { tag, exp, seq: seqOf(exp) } })];
     block.exp = block.vars[0].exp;
     block.seq = block.vars[0].seq;
     return block;
@@ -652,6 +666,9 @@
     return { map, bad, cost: D[L][M], ops };
   }
 
+  // der allerletzte Ton (Schlusston) darf fast ohne Strafe übrig bleiben
+  const skipCost = (i, N, std) => i === N - 1 ? 0.5 : std;
+
   // G: Griffe der Melodie ('23','0',… oder '?')  blocks: expandierte Blöcke
   function tile(G, blocks) {
     const N = G.length, B = 6, SKIP = 2, INF = 1e9;
@@ -661,7 +678,8 @@
     const tol = blocks.length === 1 ? 0.4 : 0.15;
     for (let i = 0; i < N; i++) {
       if (best[i] >= INF) continue;
-      if (best[i] + SKIP < best[i + 1]) { best[i + 1] = best[i] + SKIP; back[i + 1] = { skip: 1, from: i } }
+      const sk = skipCost(i, N, SKIP);
+      if (best[i] + sk < best[i + 1]) { best[i + 1] = best[i] + sk; back[i + 1] = { skip: 1, from: i } }
       blocks.forEach((b, bi) => b.vars.forEach((V, vi) => {
         const L = V.seq.length, thr = Math.max(3, Math.floor(L * tol));
         if (!L) return;
@@ -712,7 +730,7 @@
     start[0] = 0;
     for (let i = 1; i <= N; i++) start[i] = start[i - 1] + SKIP;
     for (let i = 0; i <= N; i++) {
-      if (i < N) for (let o = 0; o < O; o++) if (best[o][i] + SKIP < best[o][i + 1]) { best[o][i + 1] = best[o][i] + SKIP; back[o][i + 1] = { skip: 1, i } }
+      if (i < N) for (let o = 0; o < O; o++) if (best[o][i] + skipCost(i, N, SKIP) < best[o][i + 1]) { best[o][i + 1] = best[o][i] + skipCost(i, N, SKIP); back[o][i + 1] = { skip: 1, i } }
       // Block überspringen (wird in dieser Runde nicht gespielt): Zustand (o, i) ohne eigenen Durchgang erreichen
       if (best[O - 1][i] + 1.5 < best[0][i]) { best[0][i] = best[O - 1][i] + 1.5; back[0][i] = { skipblock: 1, po: O - 1, pi: i } }
       for (let o = 1; o < O; o++) if (best[o - 1][i] + 1.5 < best[o][i]) { best[o][i] = best[o - 1][i] + 1.5; back[o][i] = { skipblock: 1, po: o - 1, pi: i } }

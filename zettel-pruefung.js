@@ -106,7 +106,7 @@
         raw('  Reihenfolge: ' + Tt.tiles.map(t => Tt.blocks[t.b].label || '•').join(' '), '<div class="zdl">Reihenfolge: ' + Tt.tiles.map(t => '<span class="zdch" style="border-color:' + esc(colB(Tt.blocks[t.b])) + '">' + esc(Tt.blocks[t.b].label || '•') + '</span>').join('') + '</div>');
         let nbad = 0;
         Tt.tiles.forEach((t, k) => {
-          const blk = Tt.blocks[t.b], dev = t.ops.filter(q => q.t !== 'm').length, txt = (k + 1) + '. ' + (blk.label || '•') + ' · Takte ' + ms(t.gs) + '–' + ms(t.ge - 1) + ' · ' + t.seq.length + ' Zellen / ' + (t.ge - t.gs) + ' ' + unit + (t.alt !== null && t.alt !== undefined ? ' · Alternative „' + (t.alt === 'L' ? 'zum Schluss' : 'beim ' + t.alt + '. Mal') + '“' : '') + (dev ? ' · ' + dev + ' Abweichung' + (dev > 1 ? 'en' : '') : ' · passt');
+          const blk = Tt.blocks[t.b], dev = t.ops.filter(q => q.t !== 'm').length, txt = (k + 1) + '. ' + (blk.label || '•') + ' · Takte ' + ms(t.gs) + '–' + ms(t.ge - 1) + ' · ' + t.seq.length + ' Zellen / ' + (t.ge - t.gs) + ' ' + unit + (t.alt !== null && t.alt !== undefined ? ' · Alternative „' + (t.alt === 'L' ? 'zum Schluss' : /^nur /.test(t.alt) ? t.alt : 'beim ' + t.alt + '. Mal') + '“' : '') + (dev ? ' · ' + dev + ' Abweichung' + (dev > 1 ? 'en' : '') : ' · passt');
           nbad += dev;
           raw('  ' + txt, '<div class="zdl ' + (dev ? 'warn' : 'ok') + '">' + esc(txt) + '</div>');
         });

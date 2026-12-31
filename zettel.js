@@ -178,7 +178,7 @@
   // "beim 1. Mal", "beim 2. Mal", "beim 3. Mal", "zum Schluss", "beim letzten Mal" -> Durchgang (Zahl) oder 'L' (letzter)
   function altKey(t) {
     const s = String(t || '').toLowerCase();
-    if (/(zum|beim)\s+(schluss|ende|letzten\s+mal)|\bletzten\s+mal\b/.test(s)) return 'L';
+    if (/\b(zum|beim|bei|am|wenn|als)\s+(schluss|ende|letzten?\s+mal)\b|\bletzten\s+mal\b/.test(s)) return 'L';
     const W = { erste: 1, ersten: 1, zweite: 2, zweiten: 2, dritte: 3, dritten: 3, vierte: 4, vierten: 4, fünfte: 5, fünften: 5 };
     let m = /beim\s+(erste[n]?|zweite[n]?|dritte[n]?|vierte[n]?|fünfte[n]?)\s+mal/.exec(s);
     if (m) return W[m[1]];
@@ -205,12 +205,12 @@
     // Ablaufzeile oben auf dem Zettel: Blocknamen mit Bindestrichen, z. B. "I-A-B1-I-A-B2-B1-I" (auch in einzelne Stücke zerlegt)
     let order = null;
     {
-      const TOK = /^[A-Z][0-9]{0,2}$/, DASH = /^[-–—]$/, FULL = /^[A-Z][0-9]{0,2}(?:[-–—][A-Z][0-9]{0,2}){2,}$/;
+      const TOK = /^[A-Z][0-9]{0,2}$/, DASH = /^[-–—]+$/, FULL = /^[A-Z][0-9]{0,2}(?:[-–—]+[A-Z][0-9]{0,2}){2,}$/;
       const cand = items.filter(i => { const t = i.str.trim(); return TOK.test(t) || DASH.test(t) || FULL.test(t) }).sort((a, b) => b.y - a.y || a.x - b.x);
       let run = [];
       const flush = () => {
         const s = run.map(i => i.str.trim()).join('');
-        if (!order && run.length && /^[A-Z][0-9]{0,2}(?:[-–—][A-Z][0-9]{0,2}){2,}$/.test(s)) { order = s.split(/[-–—]/); run.forEach(i => used.add(i)) }
+        if (!order && run.length && FULL.test(s)) { order = s.split(/[-–—]+/); run.forEach(i => used.add(i)) }
         run = [];
       };
       for (const it of cand) {

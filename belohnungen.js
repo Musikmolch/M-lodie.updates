@@ -25,24 +25,47 @@ const BELOHNUNG = {
     const so = SL[+$('#song').value], p = S.parts[S.sel];
     if (!so || !p) return null;
     const stimme = vn(p.name), k = songId(so) + '|' + stimme;
-    if (P.voice) D.a[songId(so) + '|' + vn(P.voice)] = stimme;
+    D.a[songId(so) + '|' + vn(P.voice || '')] = stimme;
     const e = D.s[k] || (D.s[k] = { takte: [], sterne: [0, 0, 0, 0, 0, 0], best: 0 });
     return { k, e };
   }
 
-  const toast = document.createElement('div');
-  toast.style.cssText = 'position:fixed;left:50%;top:max(1rem,env(safe-area-inset-top));transform:translateX(-50%);z-index:400;display:none;pointer-events:none;padding:.7rem 1.1rem;border-radius:14px;background:#17263d;color:#ffd887;border:2px solid #f2b84b;font-weight:800;text-align:center;white-space:nowrap';
-  document.body.appendChild(toast);
-  let tt;
+  // ---- Sterne zeichnen (abgerundet; der sechste ist der Holo-Stern)
+  const FORM = 'M12 3 14.6 8.6 20.6 9.3 16.2 13.4 17.4 19.4 12 16.4 6.6 19.4 7.8 13.4 3.4 9.3 9.4 8.6Z';
+  function stern(nr, voll) {
+    const holo = nr == 6;
+    const farbe = voll ? (holo ? 'url(#holo)' : '#f2b84b') : (holo ? '#a78bfa' : '#8a94a6');
+    return `<svg class="stern${holo && voll ? ' holo' : ''}" viewBox="0 0 24 24" aria-hidden="true"><path d="${FORM}" fill="${farbe}" stroke="${farbe}" stroke-width="3" stroke-linejoin="round" opacity="${voll ? 1 : holo ? .5 : .35}"/></svg>`;
+  }
+  const farben = ['#ff8ad8', '#ffe27a', '#7dffc4', '#6fd3ff', '#b79bff', '#ff8ad8'];
+  document.body.insertAdjacentHTML('beforeend',
+    `<svg width="0" height="0" style="position:absolute" aria-hidden="true"><linearGradient id="holo" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="24" y2="24" spreadMethod="repeat">${farben.map((f, i) => `<stop offset="${i / 5}" stop-color="${f}"/>`).join('')}<animateTransform attributeName="gradientTransform" type="translate" from="0 0" to="24 24" dur="2.5s" repeatCount="indefinite"/></linearGradient></svg>
+<style>
+.stern{width:1.7rem;height:1.7rem;vertical-align:middle;margin:0 .06rem}
+.stern.holo{filter:drop-shadow(0 0 3px #c9b6ff)}
+#sternfeier{position:fixed;inset:0;z-index:999;display:none;place-content:center;justify-items:center;gap:1rem;background:rgba(10,18,32,.82);color:#ffd887;font-size:2rem;font-weight:800;text-align:center;padding:1rem}
+#sternfeier .stern{width:min(6rem,26vw);height:min(6rem,26vw);animation:dreh 1.4s ease-out both}
+@keyframes dreh{from{transform:rotateY(0) scale(.2)}to{transform:rotateY(720deg) scale(1)}}
+</style><div id="sternfeier" role="status"></div>`);
+
+  // ---- Meldung: wird gesammelt und erst gezeigt, wenn nichts mehr läuft
+  const feier = document.getElementById('sternfeier');
+  let wartend = [], tt;
+  feier.onclick = () => feier.style.display = 'none';
   function geben(e, nummern) {
     const neu = nummern.filter(n => !e.sterne[n - 1]);
     neu.forEach(n => e.sterne[n - 1] = 1);
-    if (!neu.length) return;
-    toast.textContent = (neu.length > 1 ? neu.length + ' neue Sterne! ' : 'Neuer Stern! ') + '★'.repeat(neu.length);
-    toast.style.display = 'block';
-    clearTimeout(tt);
-    tt = setTimeout(() => toast.style.display = 'none', 4000);
+    wartend.push(...neu);
   }
+  setInterval(() => {
+    if (!wartend.length || S.run) return;
+    const n = wartend.sort();
+    wartend = [];
+    feier.innerHTML = `<div>${n.length > 1 ? n.length + ' neue Sterne!' : 'Neuer Stern!'}</div><div>${n.map(x => stern(x, 1)).join('')}</div>`;
+    feier.style.display = 'grid';
+    clearTimeout(tt);
+    tt = setTimeout(feier.onclick, 4500);
+  }, 300);
 
   // ---- Durchlauf beobachten
   let R = null;
@@ -121,11 +144,10 @@ const BELOHNUNG = {
       const id = songId(liste[i]), v = vn(P.voice || '');
       const e = D.s[id + '|' + (D.a[id + '|' + v] || v)];
       const s = e ? e.sterne : [0, 0, 0, 0, 0, 0];
-      const zeichen = (von, bis, z) => s.slice(von, bis).map(x =>
-        `<span style="color:${x ? 'var(--gold)' : 'var(--mut)'}">${x ? z : '☆'}</span>`).join('');
       const box = document.createElement('div'), unten = document.createElement('div'), info = document.createElement('small');
-      unten.style.cssText = 'font-size:1.3rem;letter-spacing:.1em';
-      unten.innerHTML = zeichen(0, 3, '★') + ' · ' + zeichen(3, 5, '★') + ' · ' + zeichen(5, 6, '✦');
+      unten.style.whiteSpace = 'nowrap';
+      unten.innerHTML = s.map((x, n) => stern(n + 1, x)).join('');
+      unten.setAttribute('role', 'img');
       unten.setAttribute('aria-label', s.filter(Boolean).length + ' von 6 Sternen');
       info.style.display = 'block';
       info.textContent = hinweis(s) + (e && e.best ? ' · Bestwert ' + e.best + ' %' : '');

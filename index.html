@@ -264,6 +264,17 @@ button,select{min-height:48px;font-size:1rem}
 .tiles .split .sdiv{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}.tiles .split .sdiv line{stroke:var(--tline);stroke-width:1.5}
 #lwait{position:absolute;left:50%;top:8px;transform:translateX(-50%);display:none;padding:.35rem .9rem;border-radius:999px;background:linear-gradient(#f3b84a,#d58f1a);color:#1b1200;font-weight:800;font-size:.95rem;pointer-events:none;white-space:nowrap;z-index:2}#lwait.on{display:block}
 #lgo.tap{animation:tapp .6s ease-in-out infinite}@keyframes tapp{50%{box-shadow:0 0 0 5px #e8a22c99}}
+/* Größere Ventile + unsichtbar vergrößerte Touchfläche */
+#valves{gap:.25rem;margin:0 -.45rem}
+#valves button{max-width:180px;aspect-ratio:1/1.08}
+#valves .vb,#valves .sd{left:0;right:0}
+#valves button::after{content:"";position:absolute;left:-2px;right:-2px;top:-34px;bottom:-8px}
+#fvslot #valves button::after{top:-10px}
+/* A−/A+ im Üben-Modus */
+#prow{gap:.35rem}#pzo,#pzi{min-width:2.6rem;padding:0;font-weight:700}#prow #tnum{width:3.1rem}
+@media(max-width:480px){#prow small{display:none}}
+#score.tv{height:calc(clamp(100px,14dvh,128px)*var(--uz,1))}
+#score #zfull{font-size:calc(clamp(20px,5.4vw,28px)*var(--uz,1))}
 </style></head><body>
 <div id="tr" hidden><div class="tb"></div><div class="tb"></div><div class="tb"></div><div class="tb"></div><div id="tblk"></div><div id="thl"></div><div id="tbub"><p id="ttx"></p><div id="tbt"><button id="tnx" class="pri">Weiter</button></div></div></div>
 <div id="tq"><div class="mcb"><h3>Einführung abbrechen?</h3><p>Willst du die kurze Einführung wirklich abbrechen?</p><div class="row"><button id="tqn">Nein</button><button id="tqy" class="pri">Ja</button></div></div></div>
@@ -275,7 +286,7 @@ button,select{min-height:48px;font-size:1rem}
  <div class="row"><div class="seg" id="mode"><button data-v="watch">Hören</button><button data-v="practise">Üben</button><button data-v="play">Mitspielen</button></div><details id="dt"><summary>⚙ Optionen</summary><div class="pnl">
    <div id="irow"><label class="sw" id="isw"><input type="checkbox" id="pb"><span><b>🎧 Nur Begleitung hören</b><small id="ihint"></small></span></label></div>
    <label class="sl" id="vwrap">Lautstärke dein Instrument<input type="range" id="vol" min="0" max="100" aria-label="Lautstärke dein Instrument"></label>
-  <div class="row" style="margin:.2rem 0 .7rem"><label class="sw"><input type="checkbox" id="lp"><span>Loop</span></label><label class="sl">von Takt<input id="la" type="number" min="1" value="1"></label><label class="sl">bis Takt<input id="lb" type="number" min="1" value="8"></label></div>
+  <div hidden><input type="checkbox" id="lp"><input id="la" type="number" value="1"><input id="lb" type="number" value="8"></div>
   <label class="sw" style="margin:.2rem 0 .7rem"><span>🫱 Rechtshänder</span><input type="checkbox" id="hand"><span>Linkshänder 🫲</span></label>
    <label class="sw" style="margin:.2rem 0 .7rem"><input type="checkbox" id="notes"><span>Noten statt Zahlen</span></label>
   <label class="sw" id="zsw" hidden style="margin:.2rem 0 .7rem"><input type="checkbox" id="zet" checked><span><b>📄 Zettel-Ansicht</b><small id="zhint"></small></span></label>
@@ -284,7 +295,7 @@ button,select{min-height:48px;font-size:1rem}
   
   <details id="pd"><summary>Instrumente hören / anzeigen</summary><div id="parts"></div></details></div></details></div>
  <div id="score"><div id="osmdc"></div><div id="tabv"></div><div id="tcur"></div></div>
- <div class="row"><button id="go">▶</button><button id="stop" aria-label="Stopp"><i class="sq"></i></button><div class="tp"><input id="tempo" type="range" min="25" max="150" step="any" value="100"><input id="tnum" type="number" min="25" max="150"><small>BPM</small></div></div>
+ <div class="row" id="prow"><button id="go">▶</button><button id="stop" aria-label="Stopp"><i class="sq"></i></button><button id="pzo" aria-label="Kleiner">A−</button><button id="pzi" aria-label="Größer">A+</button><div class="tp"><input id="tempo" type="range" min="25" max="150" step="any" value="100"><input id="tnum" type="number" min="25" max="150"><small>BPM</small></div></div>
  <div id="fwrap"><canvas id="fall"></canvas><div id="fb"><span id="tg"></span><b id="fr"></b></div></div>
  <div id="valves"><button data-v="3"><i class="sm"></i><i class="sd"></i><i class="vb"><b>3</b></i></button><button data-v="2"><i class="sm"></i><i class="sd"></i><i class="vb"><b>2</b></i></button><button data-v="1"><i class="sm"></i><i class="sd"></i><i class="vb"><b>1</b></i></button></div>
 </main>
@@ -547,9 +558,9 @@ $('#score').onclick=e=>{if(window.ZT&&ZT.live)return;if(!pos.length||!S.mel.leng
  pos.forEach((p,i)=>{const dy=y<p[1]?p[1]-y:y>p[1]+p[2]?y-p[1]-p[2]:0,d=dy*4+Math.abs(x-p[0]);if(d<bd){bd=d;b=i}});if(b>=0)jump(ts[b])};
 function autoTab(){const o=[];for(const n of S.mel){const g=gr(n);if(!g)continue;const d=g=='0'?['0']:[...g];o.push({s:n.s,d:n.d,f:d.map((c,j)=>[3-(d.length-1-j),c])})}return o}
 let TG={per:1,mw:200,RH:90,rows:1,ty:27,sp:18},lastT=null,TO=0,lastOT=-1;
-function buildTab(){const sc=$('#score'),nM=S.ms.length-1,RH=Math.max(80,sc.clientHeight),z=Math.min(1.1,RH/100),ty=26*z,sp=24*z,fz=Math.max(19,21*z),N=(S.tabIdx>=0?[...S.parts[S.tabIdx].tn]:autoTab()).sort((a,b)=>a.s-b.s);
+function buildTab(){const sc=$('#score'),nM=S.ms.length-1,RH=Math.max(60,sc.clientHeight),uz=P.uz||1,z=Math.min(1.1*uz,RH/100),ty=26*z,sp=24*z,fz=Math.max(19*uz,21*z),N=(S.tabIdx>=0?[...S.parts[S.tabIdx].tn]:autoTab()).sort((a,b)=>a.s-b.s);
  let g=4;for(let k=1;k<N.length;k++){const d=N[k].s-N[k-1].s;if(d>.12&&d<g)g=d}
- const len=(S.ms[Math.min(2,nM)]-S.ms[1])||(S.ms[1]-S.ms[0]),mw=Math.max(200,Math.min(640,24+len/g*22)),W=nM*mw;
+ const len=(S.ms[Math.min(2,nM)]-S.ms[1])||(S.ms[1]-S.ms[0]),mw=Math.max(200,Math.min(640,24+len/g*22))*uz,W=nM*mw;
  TG={per:nM,mw,RH,rows:1,ty,sp,W};lastT=null;TO=0;$('#tabv').style.transform='';let h='',i=0;ts=[];pos=[];const cnt=new Array(nM).fill(0);
  for(let k=0;k<3;k++)h+=`<line x1="0" x2="${W}" y1="${ty+k*sp}" y2="${ty+k*sp}" stroke="#8b8573"/>`;
  for(let k=0;k<=nM;k++)h+=`<line x1="${k*mw}" x2="${k*mw}" y1="${ty}" y2="${ty+2*sp}" stroke="#5c574a" stroke-width="${k==nM?2:1}"/>`;
@@ -671,6 +682,10 @@ $('#lgo').onclick=()=>{if(OWN.wait){ownStart(0);return}if(S.run){S.run=0;return}
 $('#lstop').onclick=()=>{LTAP=0;OWN.wait=0;lwait(0);stopAll()};
 function lzoom(f){P.lz=clmp((P.lz||1)*f,.6,2);save();if(LG)buildLive()}
 $('#lzo').onclick=()=>lzoom(1/1.15);$('#lzi').onclick=()=>lzoom(1.15);
+// Größe im Üben-Modus: Zettel, Tabulatur und Noten
+function uzApply(){const z=P.uz||1;$('#score').style.setProperty('--uz',z);if(osmd)osmd.zoom=(innerWidth<600?.6:.8)*z}
+function uzoom(f){P.uz=clmp((P.uz||1)*f,.6,2);save();uzApply();if(!S.parts.length)return;if($('#score').classList.contains('zt'))window.ZT&&ZT.rezoom();else applyVis()}
+$('#pzo').onclick=()=>uzoom(1/1.15);$('#pzi').onclick=()=>uzoom(1.15);uzApply();
 $('#tempo').oninput();
 
 // ---- Update-Hinweis: erkennt neue App-Version bzw. geänderte/neue Titel auf dem Server
@@ -905,12 +920,11 @@ const TS=[
  {tab:'play',sel:'#mode [data-v=play]',txt:'<b>Mitspielen</b><br>Jetzt stoppt das Lied nicht mehr, sondern läuft in der eingestellten Geschwindigkeit. Du musst die Tasten immer passend drücken – als würdest du live spielen.',on:'#mode [data-v=play]'},
  {tab:'play',sel:'#score',txt:'Hier in der Notenzeile siehst du die Zahlen aus deinem Notenheft. Sie bewegt sich passend zur Musik mit, du siehst also immer, welche Zahlen wann gespielt werden müssen.',pre:()=>tourMode(TMODE)},
  {tab:'play',rect:()=>{if(!TG||!TG.mw)return null;const q=$('#score').getBoundingClientRect();return{l:q.left,t:q.top,r:q.left+Math.max(60,Math.min(q.width,TG.mw-TO)),b:q.bottom}},txt:'Um am Anfang des Liedes zu starten, tippe in den ersten Takt.',on:'#score'},
- {tab:'play',els:()=>[...document.querySelectorAll('#tabv text[font-size="11"]')].slice(0,2),pad:14,txt:'Über jedem Takt steht die Taktnummer. Du brauchst sie zum Beispiel für den Loop.'},
+ {tab:'play',els:()=>[...document.querySelectorAll('#tabv text[font-size="11"]')].slice(0,2),pad:14,txt:'Über jedem Takt steht die Taktnummer. Für einen Loop hältst du in der Zettel-Ansicht den ersten Ton lange gedrückt und tippst dann den letzten an.'},
  {tab:'play',sel:'#go,#stop',txt:'▶ startet das Lied, ⏸ pausiert es. ■ stoppt und springt zurück an den Anfang.'},
  {tab:'play',sel:'.tp',txt:'Hier stellst du das Tempo ein. Zum Üben gerne erst mal langsamer.'},
  {tab:'play',sel:'#dt>summary',txt:'<b>Fast geschafft!</b><br>In „Optionen“ sind noch ein paar wichtige Funktionen versteckt. Klicke drauf.',on:'#dt>summary',pre:()=>{$('#dt').open=false}},
  {tab:'play',els:()=>[$('#irow'),$('#vwrap')],scroll:1,txt:'Hier schaltest du um: Ohne Haken hörst du dein Instrument und die Begleitung. Mit Haken hörst du nur die Begleitung und spielst mit Playback.'},
- {tab:'play',els:()=>[$('#lp').closest('.row')],scroll:1,txt:'<b>Loop</b><br>Hier wiederholst du einen Abschnitt immer wieder. Stelle ein, von welchem bis zu welchem Takt – ideal für schwierige Stellen.'},
  {tab:'play',els:()=>[$('#hand').closest('label')],scroll:1,free:1,txt:'Bist du Rechts- oder Linkshänder? Stelle es hier direkt ein (Schalter links = Rechtshänder, rechts = Linkshänder). Dann tippe auf „Weiter“.'},
  {tab:'play',sel:'#valves [data-v="3"]',txt:'Die Optionen sind erklärt – zurück auf der Übenseite.<br>Hier platzierst du deine Finger wie am Instrument. Auf die <b>3</b> kommt der <b>Zeigefinger</b>. Tippe sie an.',on:'#valves [data-v="3"]',ev:'pointerdown',pre:()=>{$('#dt').open=false}},
  {tab:'play',sel:'#valves [data-v="2"]',txt:'Auf die <b>2</b> kommt der <b>Mittelfinger</b>. Tippe sie an.',on:'#valves [data-v="2"]',ev:'pointerdown'},

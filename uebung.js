@@ -27,15 +27,27 @@ const UEBUNG = {
   };
 
   // Üben: die wartende Note wurde gelöst. Danach Zeit gutschreiben
+  // Nur Hören: Dort bewertet die App nichts, deshalb hier prüfen, ob zur klingenden Note
+  // richtig mitgegriffen wird. Jede Note zählt pro Durchlauf einmal
+  let mit = null, mitT = 0;
+  function mitgegriffen() {
+    const q = 60 / (+$('#tempo').value * S.bq), tol = P.tol / 1000 / q;
+    if (S.t < mitT) mit = null;   // Loop oder Zurückspringen
+    mitT = S.t;
+    const x = S.mel.find(n => n !== mit && S.t >= n.s - tol && S.t < n.s + n.d && ventil(n) && gr(n) == cb());
+    if (x) { mit = x; treffer() }
+  }
   let zuletzt = 0;
   const altStep = step;
   step = function (dt) {
     const i = S.mi, x = S.mel[i], modus = P.mode;
+    if (performance.now() - zuletzt > 1000) rest = 0;   // nach Stopp oder Pause verfällt der Rest
     altStep(dt);
     if (modus == 'practise' && S.mi > i && ventil(x)) treffer();
+    if (modus == 'watch') mitgegriffen();
     const jetzt = performance.now(), sek = Math.min((jetzt - zuletzt) / 1000, .5, rest);
     zuletzt = jetzt;
-    if (modus == 'watch' || document.hidden || !(sek > 0)) return;
+    if (document.hidden || !(sek > 0)) return;
     rest -= sek;
     const k = tag();
     D.t[k] = (D.t[k] || 0) + sek;
@@ -64,7 +76,7 @@ const UEBUNG = {
   $('#home').insertAdjacentHTML('afterend', `<main id="kal" class="tab">
 <style>
 #home.on{align-items:flex-start}#home .sticker{display:none}
-#rw{display:block;width:100%;max-width:440px;height:auto;margin:.9rem auto 5rem;padding:0;border:0;border-radius:16px;overflow:hidden;background:none;box-shadow:none}
+#rw{display:block;width:100%;max-width:440px;height:auto;margin:.9rem auto 1.8rem;padding:0;border:0;border-radius:16px;overflow:hidden;background:none;box-shadow:none}
 #rw svg{display:block;width:100%}
 .uwelle{animation:uwelle linear infinite}@keyframes uwelle{to{transform:translateX(80px)}}
 .uschaukel{animation:uschaukel 4.5s ease-in-out infinite;transform-box:fill-box;transform-origin:50% 100%}
@@ -155,7 +167,7 @@ const UEBUNG = {
     const min = Math.floor(sek / 60), fertig = sek >= ziel, teil = Math.min(100, 100 * sek / ziel);
     const std = new Date().getHours(), nacht = std < 6 || std >= 18;
     const farbe = nacht ? '#fff6e4' : '#0c3550';
-    const titel = n ? 'Rückenwind seit ' + (n == 1 ? '1 Tag' : n + ' Tagen') : 'Übungskalender';
+    const titel = n ? 'Rückenwind seit ' + (n == 1 ? '1 Tag' : n + ' Tagen') : 'Mein Übungskalender';
     const heute = fertig ? `Heute ${min} Minuten geübt` : `Heute ${min} von ${soll} Minuten geübt`;
     $('#rw').innerHTML = `<svg viewBox="0 0 320 110" role="img" aria-label="${titel}. ${heute}">${szene(nacht, n > 0)}
       <text x="14" y="30" font-size="15" font-weight="600" fill="${farbe}">${titel}</text>

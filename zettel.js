@@ -1319,7 +1319,11 @@
     return true;
   };
 
+  // Loop ganz ausschalten (es gibt keinen Schalter mehr in den Optionen)
+  function loopOff() { LPT = null; const e = typeof document !== 'undefined' && document.getElementById('lp'); if (e) e.checked = false }
+  API.rezoom = () => VN && VN.touch();
   API.reset = function () {
+    loopOff();
     LPT = null; SHEETS = null; ST = null; boundKey = ''; memoMel = null; report = ''; liveOn = false;
     API.hide(); VN.reset(); VL.reset(); hint();
     const lh = document.getElementById('lscore'); lh && lh.classList.remove('lz');
@@ -1413,6 +1417,7 @@
     }
   }
   function setZet(v) {
+    if (!v) loopOff();   // ohne Zettel gäbe es keine Möglichkeit, den Loop zu beenden
     P.zet = v; save(); syncToggles();
     if (typeof LIVE !== 'undefined' && LIVE) { if (typeof LG !== 'undefined' && LG) LG.dirty = 1 }
     else if (S.parts.length) applyVis();

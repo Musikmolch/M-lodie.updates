@@ -130,7 +130,7 @@ const UEBUNG = {
     im.onload = () => { da[k] = 1; zeile() };
     im.src = BILD[k];
   }
-  // Beide Wellen laufen in dieselbe Richtung, die hintere ein wenig langsamer.
+  // Beide Wellen laufen in dieselbe Richtung, gleich schnell und leicht versetzt.
   // TEMPO = Sekunden pro Wellenlänge (größer = langsamer). Der Startpunkt richtet sich
   // nach der Uhr, damit beim Neuzeichnen nichts springt
   const TEMPO = 9;
@@ -141,14 +141,14 @@ const UEBUNG = {
     <path d="M0-40V0" stroke="#6b4a2b" stroke-width="2.5"/>
     ${wind ? `<path d="M2-38Q26-20 22-4H2Z" fill="#fffaf0" stroke="#8fa1ba"/><path d="M-2-32Q-14-18-19-4H-2Z" fill="#d9483b"/>`
       : `<path d="M2-36Q3-20 12-7Q14 0 8-3Q5-9 2-4Z" fill="#fffaf0" stroke="#8fa1ba"/><path d="M-2-32Q-3-18-10-5Q-6-7-2-4Z" fill="#d9483b"/>`}
-    <path d="M-22 0H24L16 10H-14Z" fill="#8a5a33"/></g></g>`;
+    <path d="M-23 0H25L17 17H-15Z" fill="#8a5a33"/></g></g>`;
   function szene(nacht, wind) {
     if (da[nacht ? 'nacht' : 'tag']) return `<image href="${BILD[nacht ? 'nacht' : 'tag']}" width="320" height="110" preserveAspectRatio="xMidYMid slice"/>`;
     return `<rect width="320" height="110" fill="${nacht ? '#1d2f57' : '#cfeaf6'}"/>
       ${nacht ? '<path d="M196 45L150 32V58Z" fill="#ffd887" opacity=".35"/>' : ''}
       <path d="M192 88l4-40h10l4 40Z" fill="#fffaf0"/><path d="M195 56h12l.6 7h-13.2ZM193.6 72h14.8l.7 7h-16.2Z" fill="#d9483b"/>
       <rect x="195" y="40" width="12" height="9" fill="${nacht ? '#ffd887' : '#7fa9bd'}"/><path d="M193 40l8-8 8 8Z" fill="#d9483b"/>
-      ${schiff(wind)}${welle(84, nacht ? '#17607a' : '#5fb3c9', 0, TEMPO + 1.5)}${welle(96, nacht ? '#0d3f57' : '#2a7f9e', 1.5)}`;
+      ${schiff(wind)}${welle(84, nacht ? '#17607a' : '#5fb3c9', 0)}${welle(96, nacht ? '#0d3f57' : '#2a7f9e', 1.5)}`;
   }
   function zeile() {
     const n = rueckenwind().n, sek = D.t[tag()] || 0, ziel = UEBUNG.tagesziel, soll = ziel / 60;

@@ -65,7 +65,12 @@ const UEBUNG = {
 <style>
 #home.on{align-items:flex-start}#home .sticker{display:none}
 #rw{display:block;width:100%;max-width:440px;height:auto;margin:.9rem auto 1.8rem;padding:0;border:0;border-radius:16px;overflow:hidden;background:none;box-shadow:none}
-#rw svg{display:block;width:100%}#rw text{font-family:system-ui,sans-serif}
+#rw svg{display:block;width:100%}
+.uwelle{animation:uwelle linear infinite}@keyframes uwelle{to{transform:translateX(80px)}}
+.uschaukel{animation:uschaukel 4.5s ease-in-out infinite;transform-box:fill-box;transform-origin:50% 100%}
+@keyframes uschaukel{0%,100%{transform:translateY(-.7px) rotate(-1.2deg)}50%{transform:translateY(.7px) rotate(1.2deg)}}
+@media (prefers-reduced-motion:reduce){.uwelle,.uschaukel{animation:none}}
+#rw text{font-family:system-ui,sans-serif}
 .uk{background:var(--card);border-radius:14px;padding:.8rem;margin-top:.8rem;text-align:center}
 .uz{display:grid;grid-template-columns:1fr 1fr;gap:.6rem}.uz b{display:block;font-size:1.6rem}.uz small{color:var(--mut)}
 #ug{display:grid;grid-template-columns:repeat(7,1fr);gap:.25rem;margin-top:.6rem}
@@ -125,14 +130,25 @@ const UEBUNG = {
     im.onload = () => { da[k] = 1; zeile() };
     im.src = BILD[k];
   }
-  const welle = (y, f) => `<path d="M0 ${y}q20-8 40 0t40 0t40 0t40 0t40 0t40 0t40 0t40 0V120H0Z" fill="${f}"/>`;
-  function szene(nacht) {
+  // Beide Wellen laufen in dieselbe Richtung, die hintere ein wenig langsamer.
+  // TEMPO = Sekunden pro Wellenlänge (größer = langsamer). Der Startpunkt richtet sich
+  // nach der Uhr, damit beim Neuzeichnen nichts springt
+  const TEMPO = 9;
+  const welle = (y, f, versatz, dauer = TEMPO) => `<g class="uwelle" style="animation-duration:${dauer}s;animation-delay:-${(Date.now() / 1000 + versatz) % dauer}s">
+    <path d="M-80 ${y}q20-8 40 0${'t40 0'.repeat(11)}V120H-80Z" fill="${f}"/></g>`;
+  // Segelschiff: mit Rückenwind gesetzte Segel, ohne hängen sie schlaff herunter
+  const schiff = wind => `<g transform="translate(148 80) scale(.65)"><g class="uschaukel" style="animation-delay:-${(Date.now() / 1000) % 4.5}s">
+    <path d="M0-40V0" stroke="#6b4a2b" stroke-width="2.5"/>
+    ${wind ? `<path d="M2-38Q26-20 22-4H2Z" fill="#fffaf0" stroke="#8fa1ba"/><path d="M-2-32Q-14-18-19-4H-2Z" fill="#d9483b"/>`
+      : `<path d="M2-36Q3-20 12-7Q14 0 8-3Q5-9 2-4Z" fill="#fffaf0" stroke="#8fa1ba"/><path d="M-2-32Q-3-18-10-5Q-6-7-2-4Z" fill="#d9483b"/>`}
+    <path d="M-22 0H24L16 10H-14Z" fill="#8a5a33"/></g></g>`;
+  function szene(nacht, wind) {
     if (da[nacht ? 'nacht' : 'tag']) return `<image href="${BILD[nacht ? 'nacht' : 'tag']}" width="320" height="110" preserveAspectRatio="xMidYMid slice"/>`;
     return `<rect width="320" height="110" fill="${nacht ? '#1d2f57' : '#cfeaf6'}"/>
       ${nacht ? '<path d="M196 45L150 32V58Z" fill="#ffd887" opacity=".35"/>' : ''}
       <path d="M192 88l4-40h10l4 40Z" fill="#fffaf0"/><path d="M195 56h12l.6 7h-13.2ZM193.6 72h14.8l.7 7h-16.2Z" fill="#d9483b"/>
       <rect x="195" y="40" width="12" height="9" fill="${nacht ? '#ffd887' : '#7fa9bd'}"/><path d="M193 40l8-8 8 8Z" fill="#d9483b"/>
-      ${welle(84, nacht ? '#17607a' : '#5fb3c9')}${welle(96, nacht ? '#0d3f57' : '#2a7f9e')}`;
+      ${schiff(wind)}${welle(84, nacht ? '#17607a' : '#5fb3c9', 0, TEMPO + 1.5)}${welle(96, nacht ? '#0d3f57' : '#2a7f9e', 1.5)}`;
   }
   function zeile() {
     const n = rueckenwind().n, sek = D.t[tag()] || 0, ziel = UEBUNG.tagesziel, soll = ziel / 60;
@@ -141,7 +157,7 @@ const UEBUNG = {
     const farbe = nacht ? '#fff6e4' : '#0c3550';
     const titel = n ? 'Rückenwind seit ' + (n == 1 ? '1 Tag' : n + ' Tagen') : 'Mein Übungskalender';
     const heute = fertig ? `Heute ${min} Minuten geübt` : `Heute ${min} von ${soll} Minuten geübt`;
-    $('#rw').innerHTML = `<svg viewBox="0 0 320 110" role="img" aria-label="${titel}. ${heute}">${szene(nacht)}
+    $('#rw').innerHTML = `<svg viewBox="0 0 320 110" role="img" aria-label="${titel}. ${heute}">${szene(nacht, n > 0)}
       <text x="14" y="30" font-size="15" font-weight="600" fill="${farbe}">${titel}</text>
       <text x="14" y="49" font-size="11.5" fill="${nacht ? '#c9d6ee' : '#1f5673'}">${heute}</text>
       <circle cx="277" cy="60" r="27" fill="${nacht ? '#14223f' : '#fffdf7'}" stroke="${nacht ? '#5a6a8f' : '#b5c9d4'}" stroke-width="7"/>

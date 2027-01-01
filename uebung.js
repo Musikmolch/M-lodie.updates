@@ -137,11 +137,11 @@ const UEBUNG = {
   const welle = (y, f, versatz, dauer = TEMPO) => `<g class="uwelle" style="animation-duration:${dauer}s;animation-delay:-${(Date.now() / 1000 + versatz) % dauer}s">
     <path d="M-80 ${y}q20-8 40 0${'t40 0'.repeat(11)}V120H-80Z" fill="${f}"/></g>`;
   // Segelschiff: mit Rückenwind gesetzte Segel, ohne hängen sie schlaff herunter
-  const schiff = wind => `<g transform="translate(148 80) scale(.65)"><g class="uschaukel" style="animation-delay:-${(Date.now() / 1000) % 4.5}s">
+  const schiff = wind => `<g transform="translate(148 76) scale(.65)"><g class="uschaukel" style="animation-delay:-${(Date.now() / 1000) % 4.5}s">
     <path d="M0-40V0" stroke="#6b4a2b" stroke-width="2.5"/>
     ${wind ? `<path d="M2-38Q26-20 22-4H2Z" fill="#fffaf0" stroke="#8fa1ba"/><path d="M-2-32Q-14-18-19-4H-2Z" fill="#d9483b"/>`
       : `<path d="M2-36Q3-20 12-7Q14 0 8-3Q5-9 2-4Z" fill="#fffaf0" stroke="#8fa1ba"/><path d="M-2-32Q-3-18-10-5Q-6-7-2-4Z" fill="#d9483b"/>`}
-    <path d="M-23 0H25L17 17H-15Z" fill="#8a5a33"/></g></g>`;
+    <path d="M-23 0H25L17 22H-15Z" fill="#8a5a33"/></g></g>`;
   function szene(nacht, wind) {
     if (da[nacht ? 'nacht' : 'tag']) return `<image href="${BILD[nacht ? 'nacht' : 'tag']}" width="320" height="110" preserveAspectRatio="xMidYMid slice"/>`;
     return `<rect width="320" height="110" fill="${nacht ? '#1d2f57' : '#cfeaf6'}"/>

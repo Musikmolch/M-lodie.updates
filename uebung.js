@@ -65,10 +65,7 @@ const UEBUNG = {
 <style>
 #home.on{align-items:flex-start}#home .sticker{display:none}
 #rw{display:block;width:100%;max-width:440px;height:auto;margin:.9rem auto 1.8rem;padding:0;border:0;border-radius:16px;overflow:hidden;background:none;box-shadow:none}
-#rw svg{display:block;width:100%}
-.uwelle{animation:uwelle linear infinite}@keyframes uwelle{to{transform:translateX(80px)}}
-@media (prefers-reduced-motion:reduce){.uwelle{animation:none}}
-#rw text{font-family:system-ui,sans-serif}
+#rw svg{display:block;width:100%}#rw text{font-family:system-ui,sans-serif}
 .uk{background:var(--card);border-radius:14px;padding:.8rem;margin-top:.8rem;text-align:center}
 .uz{display:grid;grid-template-columns:1fr 1fr;gap:.6rem}.uz b{display:block;font-size:1.6rem}.uz small{color:var(--mut)}
 #ug{display:grid;grid-template-columns:repeat(7,1fr);gap:.25rem;margin-top:.6rem}
@@ -128,17 +125,14 @@ const UEBUNG = {
     im.onload = () => { da[k] = 1; zeile() };
     im.src = BILD[k];
   }
-  // dauer = Sekunden pro Wellenlänge (größer = langsamer). Der Startpunkt richtet sich nach
-  // der Uhr, damit die Welle beim Neuzeichnen nicht springt
-  const welle = (y, f, dauer, zurueck) => `<g class="uwelle" style="animation-duration:${dauer}s;animation-delay:-${(Date.now() / 1000) % dauer}s${zurueck ? ';animation-direction:reverse' : ''}">
-    <path d="M-80 ${y}q20-8 40 0${'t40 0'.repeat(11)}V120H-80Z" fill="${f}"/></g>`;
+  const welle = (y, f) => `<path d="M0 ${y}q20-8 40 0t40 0t40 0t40 0t40 0t40 0t40 0t40 0V120H0Z" fill="${f}"/>`;
   function szene(nacht) {
     if (da[nacht ? 'nacht' : 'tag']) return `<image href="${BILD[nacht ? 'nacht' : 'tag']}" width="320" height="110" preserveAspectRatio="xMidYMid slice"/>`;
     return `<rect width="320" height="110" fill="${nacht ? '#1d2f57' : '#cfeaf6'}"/>
       ${nacht ? '<path d="M196 45L150 32V58Z" fill="#ffd887" opacity=".35"/>' : ''}
       <path d="M192 88l4-40h10l4 40Z" fill="#fffaf0"/><path d="M195 56h12l.6 7h-13.2ZM193.6 72h14.8l.7 7h-16.2Z" fill="#d9483b"/>
       <rect x="195" y="40" width="12" height="9" fill="${nacht ? '#ffd887' : '#7fa9bd'}"/><path d="M193 40l8-8 8 8Z" fill="#d9483b"/>
-      ${welle(84, nacht ? '#17607a' : '#5fb3c9', 9)}${welle(96, nacht ? '#0d3f57' : '#2a7f9e', 7, true)}`;
+      ${welle(84, nacht ? '#17607a' : '#5fb3c9')}${welle(96, nacht ? '#0d3f57' : '#2a7f9e')}`;
   }
   function zeile() {
     const n = rueckenwind().n, sek = D.t[tag()] || 0, ziel = UEBUNG.tagesziel, soll = ziel / 60;

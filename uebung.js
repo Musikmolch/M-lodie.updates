@@ -64,7 +64,7 @@ const UEBUNG = {
   $('#home').insertAdjacentHTML('afterend', `<main id="kal" class="tab">
 <style>
 #home.on{align-items:flex-start}#home .sticker{display:none}
-#rw{display:block;width:100%;max-width:440px;height:auto;margin:.9rem auto 1.8rem;padding:0;border:0;border-radius:16px;overflow:hidden;background:none;box-shadow:none}
+#rw{display:block;width:100%;max-width:440px;height:auto;margin:.9rem auto 2.8rem;padding:0;border:0;border-radius:16px;overflow:hidden;background:none;box-shadow:none}
 #rw svg{display:block;width:100%}
 .uwelle{animation:uwelle linear infinite}@keyframes uwelle{to{transform:translateX(80px)}}
 .uschaukel{animation:uschaukel 4.5s ease-in-out infinite;transform-box:fill-box;transform-origin:50% 100%}

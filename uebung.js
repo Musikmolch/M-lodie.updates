@@ -64,7 +64,7 @@ const UEBUNG = {
   $('#home').insertAdjacentHTML('afterend', `<main id="kal" class="tab">
 <style>
 #home.on{align-items:flex-start}#home .sticker{display:none}
-#rw{display:block;width:100%;max-width:440px;height:auto;margin:.9rem auto 2.8rem;padding:0;border:0;border-radius:16px;overflow:hidden;background:none;box-shadow:none}
+#rw{display:block;width:100%;max-width:440px;height:auto;margin:.9rem auto 3.4rem;padding:0;border:0;border-radius:16px;overflow:hidden;background:none;box-shadow:none}
 #rw svg{display:block;width:100%}
 .uwelle{animation:uwelle linear infinite}@keyframes uwelle{to{transform:translateX(80px)}}
 .uschaukel{animation:uschaukel 4.5s ease-in-out infinite;transform-box:fill-box;transform-origin:50% 100%}
@@ -155,7 +155,7 @@ const UEBUNG = {
     const min = Math.floor(sek / 60), fertig = sek >= ziel, teil = Math.min(100, 100 * sek / ziel);
     const std = new Date().getHours(), nacht = std < 6 || std >= 18;
     const farbe = nacht ? '#fff6e4' : '#0c3550';
-    const titel = n ? 'Rückenwind seit ' + (n == 1 ? '1 Tag' : n + ' Tagen') : 'Mein Übungskalender';
+    const titel = n ? 'Rückenwind seit ' + (n == 1 ? '1 Tag' : n + ' Tagen') : 'Übungskalender';
     const heute = fertig ? `Heute ${min} Minuten geübt` : `Heute ${min} von ${soll} Minuten geübt`;
     $('#rw').innerHTML = `<svg viewBox="0 0 320 110" role="img" aria-label="${titel}. ${heute}">${szene(nacht, n > 0)}
       <text x="14" y="30" font-size="15" font-weight="600" fill="${farbe}">${titel}</text>

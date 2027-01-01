@@ -34,15 +34,17 @@ const BELOHNUNG = {
   const FORM = 'M12 3 14.6 8.6 20.6 9.3 16.2 13.4 17.4 19.4 12 16.4 6.6 19.4 7.8 13.4 3.4 9.3 9.4 8.6Z';
   function stern(nr, voll) {
     const holo = nr == 6;
-    const farbe = voll ? (holo ? 'url(#holo)' : '#f2b84b') : (holo ? '#a78bfa' : '#8a94a6');
-    return `<svg class="stern${holo && voll ? ' holo' : ''}" viewBox="0 0 24 24" aria-hidden="true"><path d="${FORM}" fill="${farbe}" stroke="${farbe}" stroke-width="3" stroke-linejoin="round" opacity="${voll ? 1 : holo ? .5 : .35}"/></svg>`;
+    const id = voll ? (holo ? 'holo' : 'stGold') : (holo ? 'stLeerHolo' : 'stLeer');
+    const rand = voll ? (holo ? '#6d55b8' : '#9a5a05') : (holo ? '#8d7ac8' : '#56647f');
+    const form = (farbe, dicke, extra = '') => `<path d="${FORM}" fill="${farbe}" stroke="${farbe}" stroke-width="${dicke}" stroke-linejoin="round" ${extra}/>`;
+    const glanz = voll ? '<ellipse cx="9.6" cy="9.6" rx="3.4" ry="1.7" transform="rotate(-35 9.6 9.6)" fill="#fff" opacity=".65"/><circle cx="12" cy="5" r=".8" fill="#fff" opacity=".8"/>' : '';
+    return `<svg class="stern" viewBox="0 0 24 24" aria-hidden="true">${form(rand, 3.4, 'transform="translate(0 .8)"')}${form('url(#' + id + ')', 2.6)}${glanz}</svg>`;
   }
   const farben = ['#ff8ad8', '#ffe27a', '#7dffc4', '#6fd3ff', '#b79bff', '#ff8ad8'];
   document.body.insertAdjacentHTML('beforeend',
-    `<svg width="0" height="0" style="position:absolute" aria-hidden="true"><linearGradient id="holo" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="24" y2="24" spreadMethod="repeat">${farben.map((f, i) => `<stop offset="${i / 5}" stop-color="${f}"/>`).join('')}<animateTransform attributeName="gradientTransform" type="translate" from="0 0" to="24 24" dur="2.5s" repeatCount="indefinite"/></linearGradient></svg>
+    `<svg width="0" height="0" style="position:absolute" aria-hidden="true"><radialGradient id="stGold" gradientUnits="userSpaceOnUse" cx="9" cy="8" r="14"><stop offset="0" stop-color="#fff6c4"/><stop offset=".5" stop-color="#ffcb45"/><stop offset="1" stop-color="#d98a0b"/></radialGradient><linearGradient id="stLeer" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0c1525"/><stop offset="1" stop-color="#43516c"/></linearGradient><linearGradient id="stLeerHolo" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2a2250"/><stop offset="1" stop-color="#6c5aa8"/></linearGradient><linearGradient id="holo" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="24" y2="24" spreadMethod="repeat">${farben.map((f, i) => `<stop offset="${i / 5}" stop-color="${f}"/>`).join('')}<animateTransform attributeName="gradientTransform" type="translate" from="0 0" to="24 24" dur="2.5s" repeatCount="indefinite"/></linearGradient></svg>
 <style>
 .stern{width:1.7rem;height:1.7rem;vertical-align:middle;margin:0 .06rem}
-.stern.holo{filter:drop-shadow(0 0 3px #c9b6ff)}
 #sternfeier{position:fixed;inset:0;z-index:999;display:none;place-content:center;justify-items:center;gap:1rem;background:rgba(10,18,32,.82);color:#ffd887;font-size:2rem;font-weight:800;text-align:center;padding:1rem}
 #sternfeier .stern{width:min(6rem,26vw);height:min(6rem,26vw);animation:dreh 1.4s ease-out both}
 @keyframes dreh{from{transform:rotateY(0) scale(.2)}to{transform:rotateY(720deg) scale(1)}}

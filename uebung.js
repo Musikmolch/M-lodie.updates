@@ -60,20 +60,24 @@ const UEBUNG = {
   const tage = n => n + (n == 1 ? ' Tag' : ' Tage');
   const minuten = s => s > 0 && s < 60 ? 'unter 1 min' : Math.floor((s || 0) / 60) + ' min';
   const zurueck = document.querySelector('.bk[data-to="home"]');
-  $('#home .tiles').insertAdjacentHTML('beforebegin', '<div style="text-align:center;margin:.9rem 0"><button id="rw"></button></div>');
+  $('#home .tiles').insertAdjacentHTML('beforebegin', '<button id="rw"></button>');
   $('#home').insertAdjacentHTML('afterend', `<main id="kal" class="tab">
 <style>
-#rw{padding:.35rem .9rem;border-radius:99px;border:1px solid var(--teal);background:var(--card);color:var(--teal);font-size:.9rem;box-shadow:none}
-#kal>div{width:100%;max-width:440px;margin:0 auto}
+#home.on{align-items:flex-start}#home .sticker{display:none}
+#rw{display:block;width:100%;max-width:440px;height:auto;margin:.9rem auto 1.8rem;padding:0;border:0;border-radius:16px;overflow:hidden;background:none;box-shadow:none}
+#rw svg{display:block;width:100%}#rw text{font-family:system-ui,sans-serif}
 .uk{background:var(--card);border-radius:14px;padding:.8rem;margin-top:.8rem;text-align:center}
 .uz{display:grid;grid-template-columns:1fr 1fr;gap:.6rem}.uz b{display:block;font-size:1.6rem}.uz small{color:var(--mut)}
 #ug{display:grid;grid-template-columns:repeat(7,1fr);gap:.25rem;margin-top:.6rem}
 #ug button{padding:0;height:2.4rem;border-radius:10px;border:2px solid transparent;background:none;color:var(--ink);box-shadow:none;font-size:.95rem}
 #ug .voll{background:var(--gold);color:#241800}#ug .halb{border:2px dashed var(--gold)}#ug .heute{outline:2px solid var(--ink)}
+.uk#uh{border:2px solid var(--gold)}#uh b{display:block;font-size:2.6rem;line-height:1.2}
+#uh div{height:.6rem;border-radius:4px;background:var(--line);margin:.5rem 0}#uh i{display:block;height:100%;border-radius:4px;background:var(--gold)}
 .um{display:flex;justify-content:space-between;align-items:center}
 .uw{display:grid;grid-template-columns:4.2rem 1fr 4.5rem;gap:.5rem;align-items:center;font-size:.9rem;margin-top:.4rem;text-align:left}
 .uw i{display:block;height:.6rem;border-radius:4px;background:var(--gold)}
 </style><div><div id="ukopf"></div>
+<div class="uk" id="uh"></div>
 <div class="uz"><div class="uk"><small>Rückenwind seit</small><b id="ua"></b></div><div class="uk"><small>Längster Rückenwind</small><b id="ub"></b></div></div>
 <div class="uk"><div class="um"><button id="uv" aria-label="Voriger Monat">‹</button><b id="ut"></b><button id="un" aria-label="Nächster Monat">›</button></div>
 <div id="ug"></div><p id="ui" aria-live="polite"></p><small>Gefüllt: geübt. Gestrichelt: unter ${UEBUNG.tagesziel / 60} Minuten. Rahmen: heute.</small></div>
@@ -91,7 +95,9 @@ const UEBUNG = {
     $('#ua').textContent = tage(w.n);
     $('#ub').textContent = tage(w.best);
     $('#ut').textContent = monat.toLocaleDateString('de-DE', { month: 'long', year: 'numeric' });
-    $('#ui').textContent = 'Heute: ' + minuten(D.t[tag()]);
+    $('#ui').textContent = '';
+    const s = Math.floor(D.t[tag()] || 0), ziel = UEBUNG.tagesziel;
+    $('#uh').innerHTML = `<span>Heute geübt</span><b>${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')} min</b><div><i style="width:${Math.min(100, 100 * s / ziel)}%"></i></div><span>${s >= ziel ? '✓ Der Tag zählt' : 'Ab ' + ziel / 60 + ' Minuten zählt der Tag'}</span>`;
     let h = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'].map(d => `<small>${d}</small>`).join('') + '<span></span>'.repeat(leer);
     for (let d = 1; d <= ende; d++) {
       const k = tag(new Date(y, m, d)), s = D.t[k] || 0, i = Math.floor((leer + d - 1) / 7);
@@ -111,10 +117,38 @@ const UEBUNG = {
     const k = e.target.dataset.k;
     if (k) $('#ui').textContent = k.split('-').reverse().join('.') + ': ' + minuten(D.t[k]);
   };
-  function zeile() {
-    const n = rueckenwind().n;
-    $('#rw').textContent = (n ? 'Rückenwind seit ' + (n == 1 ? '1 Tag' : n + ' Tagen') : 'Mein Übekalender') + ' ›';
+  // Eigene Zeichnungen (960 x 330 px): einfach neben index.html legen.
+  // Solange sie fehlen, erscheint die gezeichnete Szene unten.
+  const BILD = { tag: 'rueckenwind_tag.png', nacht: 'rueckenwind_nacht.png' }, da = {};
+  if (typeof Image == 'function') for (const k in BILD) {
+    const im = new Image();
+    im.onload = () => { da[k] = 1; zeile() };
+    im.src = BILD[k];
   }
+  const welle = (y, f) => `<path d="M0 ${y}q20-8 40 0t40 0t40 0t40 0t40 0t40 0t40 0t40 0V120H0Z" fill="${f}"/>`;
+  function szene(nacht) {
+    if (da[nacht ? 'nacht' : 'tag']) return `<image href="${BILD[nacht ? 'nacht' : 'tag']}" width="320" height="110" preserveAspectRatio="xMidYMid slice"/>`;
+    return `<rect width="320" height="110" fill="${nacht ? '#1d2f57' : '#cfeaf6'}"/>
+      ${nacht ? '<path d="M196 45L150 32V58Z" fill="#ffd887" opacity=".35"/>' : ''}
+      <path d="M192 88l4-40h10l4 40Z" fill="#fffaf0"/><path d="M195 56h12l.6 7h-13.2ZM193.6 72h14.8l.7 7h-16.2Z" fill="#d9483b"/>
+      <rect x="195" y="40" width="12" height="9" fill="${nacht ? '#ffd887' : '#7fa9bd'}"/><path d="M193 40l8-8 8 8Z" fill="#d9483b"/>
+      ${welle(84, nacht ? '#17607a' : '#5fb3c9')}${welle(96, nacht ? '#0d3f57' : '#2a7f9e')}`;
+  }
+  function zeile() {
+    const n = rueckenwind().n, sek = D.t[tag()] || 0, ziel = UEBUNG.tagesziel, soll = ziel / 60;
+    const min = Math.floor(sek / 60), fertig = sek >= ziel, teil = Math.min(100, 100 * sek / ziel);
+    const std = new Date().getHours(), nacht = std < 6 || std >= 18;
+    const farbe = nacht ? '#fff6e4' : '#0c3550';
+    const titel = n ? 'Rückenwind seit ' + (n == 1 ? '1 Tag' : n + ' Tagen') : 'Mein Übungskalender';
+    const heute = fertig ? `Heute ${min} Minuten geübt` : `Heute ${min} von ${soll} Minuten geübt`;
+    $('#rw').innerHTML = `<svg viewBox="0 0 320 110" role="img" aria-label="${titel}. ${heute}">${szene(nacht)}
+      <text x="14" y="30" font-size="15" font-weight="600" fill="${farbe}">${titel}</text>
+      <text x="14" y="49" font-size="11.5" fill="${nacht ? '#c9d6ee' : '#1f5673'}">${heute}</text>
+      <circle cx="277" cy="60" r="27" fill="${nacht ? '#14223f' : '#fffdf7'}" stroke="${nacht ? '#5a6a8f' : '#b5c9d4'}" stroke-width="7"/>
+      ${teil > 0 ? `<circle cx="277" cy="60" r="27" fill="none" stroke="${nacht ? '#ffc247' : '#d9483b'}" stroke-width="7" pathLength="100" stroke-dasharray="${teil} 100" transform="rotate(-90 277 60)"/>` : ''}
+      <text x="277" y="${fertig ? 68 : 65}" text-anchor="middle" font-size="${fertig ? 24 : 14}" font-weight="600" fill="${farbe}">${fertig ? '✓' : min + '/' + soll}</text></svg>`;
+  }
+  setInterval(() => { if (document.querySelector('#home.on')) zeile() }, 60000);   // Wechsel Tag/Abend
   $('#rw').onclick = () => { const h = new Date(); monat = new Date(h.getFullYear(), h.getMonth(), 1); show('kal', 1) };
 
   const altShow = show;

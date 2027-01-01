@@ -3,6 +3,7 @@
 // ====== HIER DARFST DU DIE WERTE ÄNDERN ======
 const BELOHNUNG = {
   hoerenAnteil: 50,  // Stern 1: so viel Prozent der Takte gehört
+  stern3: 50,        // Mitspielen: so viel Prozent der Ventil-Noten richtig (ohne 0)
   stern4: 80,        // Mitspielen im Zieltempo
   stern5: 95,
   spezial: 99
@@ -37,8 +38,12 @@ const BELOHNUNG = {
     const id = voll ? (holo ? 'holo' : 'stGold') : (holo ? 'stLeerHolo' : 'stLeer');
     const rand = voll ? (holo ? '#6d55b8' : '#9a5a05') : (holo ? '#8d7ac8' : '#56647f');
     const form = (farbe, dicke, extra = '') => `<path d="${FORM}" fill="${farbe}" stroke="${farbe}" stroke-width="${dicke}" stroke-linejoin="round" ${extra}/>`;
-    const glanz = voll ? '<ellipse cx="9.6" cy="9.6" rx="3.4" ry="1.7" transform="rotate(-35 9.6 9.6)" fill="#fff" opacity=".65"/><circle cx="12" cy="5" r=".8" fill="#fff" opacity=".8"/>' : '';
-    return `<svg class="stern" viewBox="0 0 24 24" aria-hidden="true">${form(rand, 3.4, 'transform="translate(0 .8)"')}${form('url(#' + id + ')', 2.6)}${glanz}</svg>`;
+    // Facettenschliff: zehn Flächen, abwechselnd hell und dunkel
+    const ecken = FORM.slice(1, -1).replace('L', ' ').trim().split(' ');
+    const punkte = [];
+    for (let i = 0; i < ecken.length; i += 2) punkte.push(ecken[i] + ' ' + ecken[i + 1]);
+    const schliff = punkte.map((p, i) => `<path d="M12 12L${p}L${punkte[(i + 1) % 10]}Z" fill="${i % 2 ? '#000' : '#fff'}" opacity="${!voll ? .12 : i % 2 ? .16 : .34}"/>`).join('');
+    return `<svg class="stern" viewBox="0 0 24 24" aria-hidden="true">${form(rand, 3.4, 'transform="translate(0 .8)"')}${form('url(#' + id + ')', 2.6)}${schliff}</svg>`;
   }
   const farben = ['#ff8ad8', '#ffe27a', '#7dffc4', '#6fd3ff', '#b79bff', '#ff8ad8'];
   document.body.insertAdjacentHTML('beforeend',
@@ -78,7 +83,7 @@ const BELOHNUNG = {
       const neu = !R || R.k != x.k || R.modus != P.mode || Math.abs(R.zuletzt - S.t) > 1e-6 || S.cnt < R.cnt;
       if (neu) {
         const anfang = S.mel.length ? Math.max(0, S.mel[0].s) : 0;
-        R = { k: x.k, e: x.e, modus: P.mode, von: Math.max(0, S.t), tempo: true,
+        R = { k: x.k, e: x.e, modus: P.mode, von: Math.max(0, S.t), tempo: true, noten: 0, treffer: 0,
               sauber: S.t <= anfang + 1e-6 && !S.cnt };
       }
       if ($('#lp').checked) R.sauber = false;
@@ -89,6 +94,16 @@ const BELOHNUNG = {
     R.zuletzt = S.t;
     R.cnt = S.cnt;
     if (P.mode == 'watch' && S.run) gehoert(S.t);
+  };
+
+  // Nur Noten mit Ventilen mitzählen: "0" gilt auch ohne jede Berührung als richtig
+  const altPlayStep = playStep;
+  playStep = function (...a) {
+    const i = S.mi, x = S.mel[i], vorher = S.pts;
+    altPlayStep(...a);
+    if (!R || !x || S.mi == i) return;     // Note noch nicht fertig bewertet
+    const g = gr(x);
+    if (g && g != '0') { R.noten++; R.treffer += S.pts - vorher }
   };
 
   // Ein Takt zählt, wenn er vom ersten Viertel bis ins letzte Viertel erklungen ist
@@ -111,7 +126,7 @@ const BELOHNUNG = {
       if (R.modus == 'practise') st.push(2);
       if (R.modus == 'play' && S.cnt) {
         const p = Math.round(100 * S.pts / S.cnt);
-        st.push(3);
+        if (R.noten && 100 * R.treffer / R.noten >= BELOHNUNG.stern3) st.push(3);
         if (R.tempo) {
           e.best = Math.max(e.best, p);
           if (p >= BELOHNUNG.stern4) st.push(4);
@@ -130,7 +145,7 @@ const BELOHNUNG = {
   function hinweis(s) {
     if (!s[0]) return 'Nächstes: Titel anhören';
     if (!s[1]) return 'Nächstes: einmal ganz üben';
-    if (!s[2]) return 'Nächstes: einmal ganz mitspielen';
+    if (!s[2]) return 'Nächstes: einmal ganz mitspielen, ' + BELOHNUNG.stern3 + ' % richtig';
     if (!s[3]) return 'Nächstes: ' + BELOHNUNG.stern4 + ' % im Zieltempo';
     if (!s[4]) return 'Nächstes: ' + BELOHNUNG.stern5 + ' % im Zieltempo';
     if (!s[5]) return 'Nächstes: ' + BELOHNUNG.spezial + ' % im Zieltempo';

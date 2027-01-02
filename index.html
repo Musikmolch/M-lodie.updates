@@ -914,16 +914,17 @@ const TS=[
  {tab:'home',sel:'[data-go=pick]',txt:'Tippe hier, um zu üben.',on:'[data-go=pick]'},
  {tab:'pick',sel:'#pick .tiles',txt:'Wähle das Instrument, das du spielst.',on:'#pick [data-ins]'},
  {tab:'scat',sel:'#scat .hm',txt:'Wähle die Kategorie des Titels.',on:'#scatlist button'},
- {tab:'songs',sel:'#songs .hm',txt:'Hier siehst du anhand von Sternen deinen Fortschritt bei den Titeln. Darunter steht jeweils die Bedingung, die erfüllt werden muss, um den nächsten Stern zu erhalten.<br><small style="opacity:.7">Tippe auf den Titel, den du üben möchtest.</small>',on:'#slist button'},
+ {tab:'songs',sel:'#songs .hm',txt:'Hier siehst du anhand von Sternen deinen Fortschritt bei den Titeln. Darunter steht jeweils die Bedingung, die erfüllt werden muss, um den nächsten Stern zu erhalten.<br><b>Tippe auf den Titel, den du üben möchtest.</b>',on:'#slist button'},
  {tab:'play',sel:'#mode [data-v=watch]',txt:'<b>Hören</b><br>Hier kannst du dir den Titel einfach mal anhören und siehst, in welcher Reihenfolge der Notenzettel gespielt wird.<br><small style="opacity:.7">Tippe auf Hören</small>',on:'#mode [data-v=watch]',pre:()=>{TMODE=P.mode}},
  {tab:'play',sel:'#mode [data-v=practise]',txt:'<b>Üben</b><br>Hier musst du selbst die Ventile drücken. Der Titel stoppt und wartet, bis du die richtigen Tasten gedrückt hast. Dann geht’s im Lied weiter.<br><small style="opacity:.7">Tippe auf Üben</small>',on:'#mode [data-v=practise]'},
  {tab:'play',sel:'#mode [data-v=play]',txt:'<b>Mitspielen</b><br>Jetzt stoppt das Lied nicht mehr, sondern läuft in der eingestellten Geschwindigkeit. Du musst die Tasten immer passend drücken – als würdest du live spielen.<br><small style="opacity:.7">Tippe auf Mitspielen</small>',on:'#mode [data-v=play]'},
  {tab:'play',sel:'#score',txt:'Hier siehst du deinen Notenzettel, fast 1:1 so wie in deinem Heft. Er bewegt sich block- und zeilenweise passend zur Musik mit, du siehst also immer, wann welche Zahlen gespielt werden müssen.',pre:()=>tourMode(TMODE)},
  {tab:'play',sel:'#stop',txt:'Um am Anfang des Liedes zu starten, tippe auf <span aria-label="Stopp-Taste" style="display:inline-flex;align-items:center;justify-content:center;width:2rem;height:1.7rem;border-radius:7px;vertical-align:middle;background:linear-gradient(var(--go1),var(--go2));color:var(--gotx)"><i style="width:10px;height:10px;border-radius:2px;background:currentColor"></i></span>.',on:'#stop'},
  {tab:'play',sel:'#go',txt:'▶ startet das Lied, ⏸ pausiert es.'},
- {tab:'play',sel:'#score',txt:'<b>Loop</b><br>Halte im Notenzettel die erste Zahl deines Abschnitts lange gedrückt und tippe dann die letzte an. Oben im Notenzettel erscheint dann in Lila „Loop“. Mit dem <b>✕</b> am Loop-Schild beendest du den Loop.'},
+ {tab:'play',sel:'#score',els:()=>[$('#score .zc')&&$('#score')],txt:'<b>Loop</b><br>Halte im Notenzettel die erste Zahl vom Abschnitt, den du üben möchtest, länger gedrückt und tippe dann die letzte Zahl vom Abschnitt, den du üben möchtest, an.',free:1,pre:()=>{const c=$('#score .zloop:not([hidden])');c&&c.click()},wait:()=>{const c=$('#score .zloop');return !!c&&!c.hidden&&c.textContent.startsWith('Loop Takt')}},
+ {tab:'play',sel:'#score',els:()=>[$('#score .zc')&&$('#score')],txt:'Oben im Notenzettel erscheint dann in Lila „Loop“. Mit dem ✕ am Loop-Schild beendest du den Loop.<br><small style="opacity:.7">Tippe auf das ✕ bei Loop.</small>',on:'#score .zloop'},
  {tab:'play',sel:'.tp',txt:'Hier stellst du das Tempo ein. Zum Üben gerne erst mal langsamer.'},
- {tab:'play',sel:'#pzo,#pzi',txt:'Mit <b>A−</b> machst du den Notenzettel kleiner, mit <b>A+</b> größer.'},
+ {tab:'play',sel:'#pzo,#pzi',txt:'Mit <b>A−</b> machst du den Notenzettel kleiner, mit <b>A+</b> größer.',free:1},
  {tab:'play',sel:'#dt>summary',txt:'<b>Fast geschafft!</b><br>In „Optionen“ sind noch ein paar wichtige Funktionen versteckt. Klicke drauf.',on:'#dt>summary',pre:()=>{$('#dt').open=false}},
  {tab:'play',els:()=>[$('#irow'),$('#vwrap')],scroll:1,txt:'Hier schaltest du um: Ohne Haken hörst du dein Instrument und die Begleitung. Mit Haken hörst du nur die Begleitung und spielst mit Playback.'},
  {tab:'play',els:()=>[$('#hand').closest('label')],scroll:1,free:1,txt:'Falls du Linkshänder bist, kannst du das hier einstellen, ansonsten klicke auf Weiter.'},
@@ -932,7 +933,7 @@ const TS=[
  {tab:'play',sel:'#valves [data-v="1"]',txt:'Auf die <b>1</b> kommt der <b>Ringfinger</b>. Tippe sie an.',on:'#valves [data-v="1"]',ev:'pointerdown'},
  {tab:'play',sel:'#valves',txt:'Tippe die Ventile an, wenn die Zahl im Notenzettel an der Reihe ist.<br>Für die <b>0</b> lässt du alle Tasten los. Wird derselbe Ton mehrfach hintereinander gespielt, halte die Tasten gedrückt.'},
  ...[['1','die <b>1</b>'],['2','die <b>2</b>'],['12','die <b>12</b>'],['3','die <b>3</b>'],['13','die <b>13</b>'],['23','die <b>23</b>'],['123','alle drei gleichzeitig: <b>123</b>']].map(([c,t],k)=>({tab:'play',sel:'#valves',combo:c,mark:[...c],txt:(k?'✔ Richtig!<br>':'Zum Schluss ein kleiner Test: Drücke nacheinander <b>mit den richtigen Fingern</b> die markierten Ventile.<br>')+'Drücke '+t+'.'})),
- {modal:1,txt:'<b style="font-size:1.25rem">Gut gemacht! 🎉</b><br>Jetzt weißt du, wie es funktioniert. Viel Spaß beim Üben!<br><br>Falls du doch mal Fragen hast oder dir nicht alles merken konntest: Drücke einfach auf das Fragezeichen oder schreibe Lilly eine Nachricht.',nx:'Fertig'}
+ {modal:1,txt:'<b style="font-size:1.25rem">Gut gemacht! 🎉</b><br>Jetzt weißt du, wie es funktioniert. Viel Spaß beim Üben!<br><br>Falls du doch mal Fragen hast oder dir nicht alles merken konntest: Drücke einfach auf das Fragezeichen oben in der Ecke oder schreibe Lilly eine Nachricht.',nx:'Fertig'}
 ];
 let TI=-1,TT=0,TM=0,TQ=0,TMODE='practise';
 const tourMode=v=>{P.mode=v;save();$$('#mode button').forEach(b=>b.classList.toggle('a',b.dataset.v==v));stopAll()};
@@ -944,10 +945,11 @@ function tourRender(){const st=TS[TI];if(!st||TQ)return;const W=innerWidth,H=inn
  if(st.modal)R={l:0,t:H/2,r:W,b:H/2};
  else{if(!$('#'+st.tab).classList.contains('on')){if(++TM>2)tourAsk();return}R=st.rect?st.rect():tourRect(st.els||st.sel,st.pad);if(!R){if(++TM>6)tourGo(TI+1);return}R={l:Math.max(0,R.l),t:Math.max(0,R.t),r:Math.min(W,R.r),b:Math.min(H,R.b)}}
  TM=0;
+ if(st.wait&&st.wait())return tourGo(TI+1);
  tourPos(tb[0],0,0,W,R.t);tourPos(tb[1],0,R.b,W,H-R.b);tourPos(tb[2],0,R.t,R.l,R.b-R.t);tourPos(tb[3],R.r,R.t,W-R.r,R.b-R.t);
  const hl=$('#thl'),bk=$('#tblk');hl.style.display=st.modal?'none':'';tourPos(hl,R.l-3,R.t-3,R.r-R.l+6,R.b-R.t+6);
  tourPos(bk,R.l,R.t,R.r-R.l,R.b-R.t);bk.style.pointerEvents=(st.on||st.free||st.combo)?'none':'auto';
- $('#ttx').innerHTML=st.txt;$('#tnx').style.display=(st.on||st.combo)?'none':'';$('#tnx').textContent=st.nx||'Weiter';
+ $('#ttx').innerHTML=st.txt;$('#tnx').style.display=(st.on||st.combo||st.wait)?'none':'';$('#tnx').textContent=st.nx||'Weiter';
  bub.style.top='0px';const bh=bub.offsetHeight;let y;
  if(st.modal)y=(H-bh)/2;else if(R.b+bh+16<=H)y=R.b+14;else if(R.t-bh-16>=0)y=R.t-bh-14;else y=H-bh-12;
  bub.style.top=Math.max(8,y)+'px'}
